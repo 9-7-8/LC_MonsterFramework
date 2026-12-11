@@ -34,6 +34,7 @@ namespace MonsterFramework
             Hooks.LeaveOursAlone(harmony);
             Prey.Bind(Config);
             Prey.Patch(harmony);
+            Flight.Patch(harmony);
 #if DEBUG
             SelfTest.Start(gameObject);
 #endif

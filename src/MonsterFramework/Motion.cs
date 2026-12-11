@@ -13,7 +13,7 @@ namespace MonsterFramework
         /// <summary>The bone moved as its head (a bone named head, skull or neck), or null.</summary>
         public Transform Head => head;
         Quaternion headRest;
-        Vector3 lastPos; float lastYaw, speed, turn, phase;
+        Vector3 lastPos; float lastYaw, speed, turn, phase, climb;
         float lungeAt = -10f, flinchAt = -10f, deadAt = -1f;
         float height = 1.8f;
         static readonly string[] HeadNames = { "head", "skull", "neck" };
@@ -44,6 +44,8 @@ namespace MonsterFramework
         public void Lunge() => lungeAt = Time.time;
         /// <summary>It was hit.</summary>
         public void Flinch() => flinchAt = Time.time;
+        /// <summary>Where the head looks when it isn't after a player (a mechanic's own target, such as another monster); null = ahead.</summary>
+        public Vector3? LookAt { get; set; }
         /// <summary>It died.</summary>
         public void Die() { if (deadAt < 0f) deadAt = Time.time; }
 
@@ -51,13 +53,16 @@ namespace MonsterFramework
         {
             if (visual == null || ai == null) return;
             float dt = Mathf.Max(Time.deltaTime, 0.0001f);
-            var move = transform.position - lastPos; move.y = 0f;
+            var move = transform.position - lastPos;
+            climb = Mathf.Lerp(climb, move.y / dt, 6f * dt);
+            move.y = 0f;
             speed = Mathf.Lerp(speed, move.magnitude / dt, 8f * dt);
             float yaw = transform.eulerAngles.y;
             turn = Mathf.Lerp(turn, Mathf.DeltaAngle(lastYaw, yaw) / dt, 6f * dt);
             lastPos = transform.position; lastYaw = yaw;
 
             if (deadAt >= 0f) { Dead(); return; }
+            if (ai.Type != null && ai.Type.Spec.Flies) { Fly(dt); return; }
 
             // stride: a step every ~0.6 body heights
             float stride = Mathf.Max(0.4f, height * 0.6f);
@@ -95,6 +100,36 @@ namespace MonsterFramework
                         var look = Quaternion.FromToRotation(headRest * Vector3.forward, dir.normalized) * headRest;
                         want = Quaternion.RotateTowards(headRest, look, 35f);
                     }
+                }
+                head.localRotation = Quaternion.Slerp(head.localRotation, want, 6f * dt);
+            }
+        }
+
+        /// <summary>A flier: noses up when it climbs and down when it dives, banks into its turns, drifts gently when it hangs
+        /// still; the same lunge and flinch as a walker.</summary>
+        void Fly(float dt)
+        {
+            float pitch = -Mathf.Clamp(Mathf.Atan2(climb, Mathf.Max(speed, 1f)) * Mathf.Rad2Deg, -60f, 60f);
+            float roll = Mathf.Clamp(-turn * 0.12f, -35f, 35f);
+            float still = 1f - Mathf.Clamp01(speed / 2f);
+            var pos = new Vector3(0f, Mathf.Sin(Time.time * 1.3f) * 0.12f * height * still, 0f);
+            var rot = Quaternion.Euler(pitch, 0f, roll + Mathf.Sin(Time.time * 0.9f) * 4f * still);
+            float l = Time.time - lungeAt;
+            if (l < 0.4f) { float k = Mathf.Sin(l / 0.4f * Mathf.PI); pos += Vector3.forward * 0.6f * k; rot *= Quaternion.Euler(14f * k, 0f, 0f); }
+            float f = Time.time - flinchAt;
+            if (f < 0.3f) { float k = Mathf.Sin(f / 0.3f * Mathf.PI); pos += Vector3.back * 0.3f * k; rot *= Quaternion.Euler(-12f * k, 0f, 0f); }
+            if (ai.stunNormalizedTimer > 0f) rot *= Quaternion.Euler(Random.Range(-3f, 3f), 0f, Random.Range(-4f, 4f));
+            visual.localPosition = pos;
+            visual.localRotation = rot;
+            visual.localScale = Vector3.one;
+            if (head != null)
+            {
+                var target = ai.Target != null ? ai.Target.gameplayCamera.transform.position : LookAt;
+                var want = headRest;
+                if (target.HasValue)
+                {
+                    var dir = head.parent.InverseTransformDirection(target.Value - head.position);
+                    if (dir.sqrMagnitude > 0.01f) want = Quaternion.RotateTowards(headRest, Quaternion.FromToRotation(headRest * Vector3.forward, dir.normalized) * headRest, 35f);
                 }
                 head.localRotation = Quaternion.Slerp(head.localRotation, want, 6f * dt);
             }

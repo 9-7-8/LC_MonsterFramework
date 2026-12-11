@@ -20,9 +20,14 @@ namespace MonsterFramework
         /// <summary>The player it's after (owner), or null.</summary>
         public PlayerControllerB Target => targetPlayer;
 
+        /// <summary>A flier's movement (<see cref="MonsterSpec.Flies"/>), or null for a walking monster.</summary>
+        public Flight Flight { get; private set; }
+        bool Custom => Type?.Spec.Behaviour == HuntStyle.Custom;
+        bool Flies => Type != null && Type.Spec.Flies;
+
         /// <summary>Multiplies its speed (1 = normal): for mechanics that speed it up or slow it down. Owner only.</summary>
         public float SpeedBoost { get; set; } = 1f;
-        internal Motion Motion;
+        public Motion Motion { get; private set; }
         internal const int Roam = 0, Chase = 1, Flee = 2;
         const float Sense = 5f;
         float fleeUntil, lostSince, nextHit, nextIdle, preyHitAt;
@@ -45,6 +50,14 @@ namespace MonsterFramework
             if (Type != null) enemyHP = Type.Health.Value;
             MaxHealth = enemyHP;
             base.Start();
+            if (Flies)
+            {
+                // a flier never uses the navigation mesh: its agent stays off (the game would switch it back on every frame;
+                // Flight.KeepAgentOff stops that) and Flight moves it
+                if (agent != null) agent.enabled = false;
+                Flight = gameObject.AddComponent<Flight>();
+                Flight.Init(this);
+            }
             Motion = gameObject.AddComponent<Motion>();
             Motion.Init(this, transform.Find("Visual"));
             if (Type?.Spec.Mechanic != null)
@@ -52,7 +65,7 @@ namespace MonsterFramework
                 try { Mechanic = (MonsterMechanic)Activator.CreateInstance(Type.Spec.Mechanic); Mechanic.Monster = this; Mechanic.OnSpawn(); }
                 catch (Exception x) { Plugin.Log.LogError($"{Type.Name}'s mechanic failed to start: {x}"); Mechanic = null; }
             }
-            if (IsOwner) StartSearch(transform.position);
+            if (IsOwner && !Custom && !Flies) StartSearch(transform.position);
             ScheduleIdle();
             StartMoveLoop();
             if (Type != null && Type.Spec.Prey) Prey.Add(this);
@@ -69,6 +82,7 @@ namespace MonsterFramework
             try { Mechanic?.OnUpdate(); } catch (Exception x) { Plugin.Log.LogWarning($"{Type?.Name}'s mechanic: {x.Message}"); }
             if (!IsOwner) return;
             if (nextIdle > 0f && Time.time >= nextIdle) { ScheduleIdle(); if (stunNormalizedTimer <= 0f) PlaySound(MonsterSounds.Idle); }
+            if (Flies) return;   // Flight sets its own speed
             if (stunNormalizedTimer > 0f) { agent.speed = 0f; return; }
             agent.speed = currentBehaviourStateIndex == Roam && Type?.Spec.Behaviour == HuntStyle.Ambusher ? 0f : Speed(currentBehaviourStateIndex != Roam);
         }
@@ -80,8 +94,14 @@ namespace MonsterFramework
             if (agent != null && agent.enabled && !agent.isOnNavMesh && !isEnemyDead
                 && UnityEngine.AI.NavMesh.SamplePosition(transform.position, out var hit, 4f, UnityEngine.AI.NavMesh.AllAreas))
                 agent.Warp(hit.position);
+            if (Flies) moveTowardsDestination = false;   // the game's own step would ask the (switched off) agent for a path
             base.DoAIInterval();
             if (isEnemyDead || StartOfRound.Instance.allPlayersDead || stunNormalizedTimer > 0f) return;
+            if (Custom)
+            {
+                try { Mechanic?.OnOwnerInterval(); } catch (Exception x) { Plugin.Log.LogWarning($"{Type?.Name}'s mechanic: {x.Message}"); }
+                return;
+            }
             var spec = Type?.Spec;
             float sight = spec?.SightRange ?? 20f;
             switch (currentBehaviourStateIndex)
@@ -195,6 +215,7 @@ namespace MonsterFramework
             Api.RaiseHurt(this, dmg, playerWhoHit);
             if (!IsOwner) return;
             if (enemyHP <= 0) { KillEnemyOnOwnerClient(); return; }
+            if (Custom) return;   // its mechanic decides what a hit makes it do (OnHurt)
             if (playerWhoHit != null && currentBehaviourStateIndex == Roam) Begin(playerWhoHit);
             // a neutral monster goes after whoever hurt it last
             else if (playerWhoHit != null && Type?.Spec.Behaviour == HuntStyle.Neutral && currentBehaviourStateIndex == Chase && targetPlayer != playerWhoHit) { targetPlayer = playerWhoHit; lostSince = Time.time; }
@@ -246,7 +267,13 @@ namespace MonsterFramework
         {
             base.OnCollideWithEnemy(other, collidedEnemy);
             if (!IsOwner || isEnemyDead || Type == null || !Type.Spec.Prey || collidedEnemy == null || collidedEnemy.isEnemyDead) return;
-            if (Time.time < preyHitAt || !Prey.IsHunter(collidedEnemy)) return;
+            if (Time.time < preyHitAt || !Prey.IsHunter(collidedEnemy) || !Prey.HuntedBy(this, collidedEnemy)) return;
+            if (Type.Spec.PreyHitEvery <= 0f)
+            {
+                preyHitAt = Time.time + 0.2f;
+                try { Mechanic?.OnTouchedByHunter(collidedEnemy); } catch (Exception x) { Plugin.Log.LogWarning($"{Type?.Name}'s mechanic: {x.Message}"); }
+                return;
+            }
             preyHitAt = Time.time + Mathf.Max(0.2f, Type.Spec.PreyHitEvery);
             Api.Damage(this, 1, null);
         }
