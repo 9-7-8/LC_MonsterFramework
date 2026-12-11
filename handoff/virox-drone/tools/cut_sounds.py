@@ -4,7 +4,7 @@ Cuts the Virox Drone's sounds from the chosen Pixabay downloads with ffmpeg (nee
   notice : the aggro/beam-attack file, silence trimmed off both ends, at most --notice-max seconds -> notice.ogg
   die    : the insect death file, silence trimmed, at most --die-max seconds -> die.ogg
   resurrect (optional): the alien-bot file, silence trimmed, at most --resurrect-max seconds (match ConvertTime, 4 s) -> resurrect.ogg
-Every clip: mono (the game plays them in 3D), a fade in and a fade out so nothing starts or stops with a click, the same
+Every clip: mono (the game plays them in 3D), a fade in and a fade out so nothing starts or stops with a click (notice and die fade in over only 0.02 s, so their attack stays sharp), the same
 loudness (-18 LUFS, peaks under -2 dB), Ogg Vorbis. Prints each cut (start, end, fades) so they can be changed by hand.
 Only reads the three files and writes into --out."""
 import argparse, json, os, re, subprocess, sys
@@ -17,6 +17,7 @@ ap.add_argument("--idle-count", type=int, default=5)
 ap.add_argument("--idle-min", type=float, default=2.5); ap.add_argument("--idle-max", type=float, default=4.5)
 ap.add_argument("--notice-max", type=float, default=3.5); ap.add_argument("--die-max", type=float, default=4.0)
 ap.add_argument("--fade-in", type=float, default=0.25); ap.add_argument("--fade-out", type=float, default=0.6)
+ap.add_argument("--attack-fade-in", type=float, default=0.02, help="fade-in for notice and die, short so their attack stays sharp")
 ap.add_argument("--silence-db", type=float, default=-40.0)
 a = ap.parse_args()
 os.makedirs(a.out, exist_ok=True)
@@ -43,9 +44,9 @@ def loud_parts(f):
     if total - t > 0.2: parts.append((t, total))
     return parts or [(0.0, total)], total
 
-def cut(src, start, end, out):
+def cut(src, start, end, out, fade_in=None):
     length = end - start
-    fi = min(a.fade_in, length / 4); fo = min(a.fade_out, length / 3)
+    fi = min(a.fade_in if fade_in is None else fade_in, length / 4); fo = min(a.fade_out, length / 3)
     af = (f"atrim=start={start:.3f}:end={end:.3f},asetpts=PTS-STARTPTS,"
           f"afade=t=in:st=0:d={fi:.3f},afade=t=out:st={length - fo:.3f}:d={fo:.3f},"
           f"loudnorm=I=-18:TP=-2:LRA=11")
@@ -70,7 +71,9 @@ for i in range(n):
     prev_end = end
     cut(a.idle, start, end, os.path.join(a.out, f"idle_{i + 1}.ogg"))
 
-for src, name, cap in [(a.notice, "notice", a.notice_max), (a.die, "die", a.die_max)] + ([(a.resurrect, "resurrect", a.resurrect_max)] if a.resurrect else []):
+# notice and die keep their attack (a very short fade-in); resurrect fades in like idle
+for src, name, cap, fin in [(a.notice, "notice", a.notice_max, a.attack_fade_in), (a.die, "die", a.die_max, a.attack_fade_in)] + \
+        ([(a.resurrect, "resurrect", a.resurrect_max, None)] if a.resurrect else []):
     parts, total = loud_parts(src)
     start = parts[0][0]; end = min(parts[-1][1], start + cap)
-    cut(src, start, end, os.path.join(a.out, name + ".ogg"))
+    cut(src, start, end, os.path.join(a.out, name + ".ogg"), fade_in=fin)

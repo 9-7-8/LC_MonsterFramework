@@ -200,6 +200,19 @@ namespace ViroxDrone
             Monster.serverPosition = at;
             Monster.transform.position = at;
             if (Monster.IsOwner && Monster.agent != null && Monster.agent.enabled) Monster.agent.Warp(at);
+            // the door creaks on both sides, as when the Masked or a player uses it
+            DoorSound(d);
+            DoorSound(Object.FindObjectsOfType<EntranceTeleport>().FirstOrDefault(e => e != null && e.entranceId == id && e.isEntranceToBuilding != toBuildingSide));
+        }
+
+        /// <summary>This computer: one of the door's own sounds from its entrance point (MaskedPlayerEnemy does the same).</summary>
+        static void DoorSound(EntranceTeleport e)
+        {
+            if (e == null || e.entrancePointAudio == null || e.doorAudios == null || e.doorAudios.Length == 0) return;
+            var clip = e.doorAudios[Random.Range(0, e.doorAudios.Length)];
+            if (clip == null) return;
+            e.entrancePointAudio.PlayOneShot(clip);
+            try { WalkieTalkie.TransmitOneShotAudio(e.entrancePointAudio, clip); } catch { }
         }
 
         // ---------------- messages ----------------
@@ -224,10 +237,8 @@ namespace ViroxDrone
             int room = Mathf.Min(Plugin.DronesPerBody.Value, Plugin.MaxDrones.Value - Alive());
             if (Monster.isEnemyDead || !Usable(body) || room <= 0) { Monster.SendToAll(ChannelStop, player); Release(); return; }
             var at = BodyPos(body);
-            var grab = body.grabBodyObject;
             Monster.SendToAll(Consume, player);   // here too, at once
-            // the body you could carry: gone with the body (check DeadBodyInfo.DeactivateBody first: if it already does this, drop it)
-            if (grab != null && grab.NetworkObject != null && grab.NetworkObject.IsSpawned && !grab.isHeld) grab.NetworkObject.Despawn(true);
+            // the carry object goes with the body: DeactivateBody (in ConsumeHere) handles it, as in the game's Masked conversion
             for (int i = 0; i < room; i++)
             {
                 var offset = Quaternion.Euler(0f, 360f * i / room + Random.Range(0f, 40f), 0f) * Vector3.forward * 1.2f;
