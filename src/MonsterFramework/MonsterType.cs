@@ -234,6 +234,19 @@ namespace MonsterFramework
             }
         }
 
+
+        /// <summary>Where a renderer draws its mesh at rest: a skinned mesh is drawn where its bones put it (bone matrix times
+        /// bind pose), not at its own transform, which for imported rigs is often turned or scaled differently.</summary>
+        static Matrix4x4 RestMatrix(Renderer r)
+        {
+            if (r is SkinnedMeshRenderer s && s.sharedMesh != null)
+            {
+                var bones = s.bones; var binds = s.sharedMesh.bindposes;
+                for (int i = 0; i < bones.Length && i < binds.Length; i++)
+                    if (bones[i] != null) return bones[i].localToWorldMatrix * binds[i];
+            }
+            return r.transform.localToWorldMatrix;
+        }
         /// <summary>The model's size, in metres.</summary>
         public Vector3 Size { get; private set; }
 
@@ -246,7 +259,7 @@ namespace MonsterFramework
                 Mesh mesh = r is SkinnedMeshRenderer sk ? sk.sharedMesh : r.GetComponent<MeshFilter>()?.sharedMesh;
                 if (mesh == null) continue;
                 var mb = mesh.bounds;
-                var to = root.worldToLocalMatrix * r.transform.localToWorldMatrix;
+                var to = root.worldToLocalMatrix * RestMatrix(r);
                 for (int i = 0; i < 8; i++)
                 {
                     var c = mb.center + Vector3.Scale(mb.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
