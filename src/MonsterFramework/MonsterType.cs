@@ -25,10 +25,11 @@ namespace MonsterFramework
 
         internal ConfigEntry<bool> Enabled;
         internal ConfigEntry<int> Health, Damage, MaxCount;
-        internal ConfigEntry<float> Speed, PowerLevel;
+        internal ConfigEntry<float> Speed, PowerLevel, SoundVolume;
         internal ConfigEntry<string> Spawns;
         internal string Key;          // normalised name
         internal Transform Visual;    // the model holder inside the prefab
+        internal SoundSet Sounds;     // its sounds by event, numbered the same on every computer
 
         internal static string Norm(string s) => s == null ? "" : new string(s.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
 
@@ -39,12 +40,13 @@ namespace MonsterFramework
             if (spec.Mechanic != null && !typeof(MonsterMechanic).IsAssignableFrom(spec.Mechanic)) { Plugin.Log.LogError($"{spec.Name}: its Mechanic isn't a MonsterMechanic"); return null; }
             var t = new MonsterType { Spec = spec, Owner = owner, Key = Norm(spec.Name) };
             t.BindSettings();
+            t.Sounds = new SoundSet(spec);
             All.Add(t);
             if (!t.Enabled.Value) { Plugin.Log.LogInfo($"{spec.Name} is turned off in the settings"); return t; }
             t.Build();
             t.RegisterSpawns();
             Hooks.Registered(t);
-            Plugin.Log.LogInfo($"{spec.Name} added (from {owner?.Info?.Metadata?.Name ?? "?"}): {t.Health.Value} health, {t.Damage.Value} damage, spawns {t.Spawns.Value}");
+            Plugin.Log.LogInfo($"{spec.Name} added (from {owner?.Info?.Metadata?.Name ?? "?"}): {t.Health.Value} health, {t.Damage.Value} damage, spawns {t.Spawns.Value}, sounds: {t.Sounds.Describe()}");
             return t;
         }
 
@@ -59,7 +61,8 @@ namespace MonsterFramework
             Spawns = cfg.Bind(s, "Spawns", Spec.Spawns, "Where and how often it spawns: moon = weight, separated by commas (All, Vanilla, Modded, or a moon's name). Needs a restart.");
             MaxCount = cfg.Bind(s, "MaxCount", Spec.MaxCount, new ConfigDescription("At most this many at once. Needs a restart.", new AcceptableValueRange<int>(0, 50)));
             PowerLevel = cfg.Bind(s, "PowerLevel", Spec.PowerLevel, new ConfigDescription("How much of a moon's monster budget it uses. Needs a restart.", new AcceptableValueRange<float>(0f, 10f)));
-            LethalConfigSupport.TryRegister(cfg, Plugin.Description, Plugin.Log, s + "/Health", s + "/Damage", s + "/SpeedMultiplier");
+            SoundVolume = cfg.Bind(s, "SoundVolume", Mathf.Clamp(Spec.SoundVolume, 0f, 2f), new ConfigDescription($"How loud the {Spec.Name}'s sounds are on this computer (1 = as recorded, 0 = silent).", new AcceptableValueRange<float>(0f, 2f)));
+            LethalConfigSupport.TryRegister(cfg, Plugin.Description, Plugin.Log, s + "/Health", s + "/Damage", s + "/SpeedMultiplier", s + "/SoundVolume");
         }
 
         void Build()
@@ -84,7 +87,7 @@ namespace MonsterFramework
             e.stunGameDifficultyMultiplier = 0f;
             e.loudnessMultiplier = 1f;
             e.SizeLimit = NavSizeLimit.NoLimit;
-            e.hitBodySFX = Spec.Hurt;
+            e.hitBodySFX = null;   // the framework plays its hurt sounds itself (variants, volume setting)
             e.deathSFX = null;
             EnemyType = e;
 
@@ -119,15 +122,16 @@ namespace MonsterFramework
             eye.transform.SetParent(p.transform, false);
             eye.transform.localPosition = new Vector3(0f, 1.4f, 0.2f);
 
-            var sfx = p.AddComponent<AudioSource>(); sfx.playOnAwake = false; sfx.spatialBlend = 1f; sfx.rolloffMode = AudioRolloffMode.Linear; sfx.maxDistance = 30f;
+            float range = Mathf.Clamp(Spec.SoundRange, 5f, 120f);
+            var sfx = p.AddComponent<AudioSource>(); sfx.playOnAwake = false; sfx.spatialBlend = 1f; sfx.rolloffMode = AudioRolloffMode.Linear; sfx.maxDistance = range;
             var voiceGo = new GameObject("Voice"); voiceGo.transform.SetParent(p.transform, false);
-            var voice = voiceGo.AddComponent<AudioSource>(); voice.playOnAwake = false; voice.spatialBlend = 1f; voice.rolloffMode = AudioRolloffMode.Linear; voice.maxDistance = 40f;
+            var voice = voiceGo.AddComponent<AudioSource>(); voice.playOnAwake = false; voice.spatialBlend = 1f; voice.rolloffMode = AudioRolloffMode.Linear; voice.maxDistance = range * 1.3f;
 
             var ai = p.AddComponent<MonsterAI>();
             ai.enemyType = e;
             ai.eye = eye.transform;
             ai.creatureSFX = sfx; ai.creatureVoice = voice;
-            ai.dieSFX = Spec.Die;
+            ai.dieSFX = null;      // played by the framework (see MonsterAI.KillEnemy)
             ai.AIIntervalTime = 0.2f;
             ai.updatePositionThreshold = 0.25f;
             ai.syncMovementSpeed = 0.22f;
@@ -203,7 +207,17 @@ namespace MonsterFramework
                         foreach (var f in new[] { "_Metallic", "_Smoothness", "_NormalScale" }) if (src.HasProperty(f)) mat.SetFloat(f, src.GetFloat(f));
                         if (mat.GetTexture("_NormalMap") != null) mat.EnableKeyword("_NORMALMAP");
                         if (mat.GetTexture("_MaskMap") != null) mat.EnableKeyword("_MASKMAP");
-                        if (mat.GetTexture("_EmissiveColorMap") != null) { mat.EnableKeyword("_EMISSIVE_COLOR_MAP"); mat.SetColor("_EmissiveColor", Color.white); }
+                        // a glow (built by MonsterBundleBuilder from an emissive map or the texture's bright parts) keeps its
+                        // colour, strength and how much the camera's exposure dims it; without these it would barely show
+                        foreach (var f in new[] { "_EmissiveExposureWeight", "_UseEmissiveIntensity", "_EmissiveIntensity", "_EmissiveIntensityUnit", "_AlbedoAffectEmissive" })
+                            if (src.HasProperty(f)) mat.SetFloat(f, src.GetFloat(f));
+                        if (src.HasProperty("_EmissiveColorLDR")) mat.SetColor("_EmissiveColorLDR", src.GetColor("_EmissiveColorLDR"));
+                        if (mat.GetTexture("_EmissiveColorMap") != null)
+                        {
+                            mat.EnableKeyword("_EMISSIVE_COLOR_MAP");
+                            var glow = src.HasProperty("_EmissiveColor") ? src.GetColor("_EmissiveColor") : Color.black;
+                            mat.SetColor("_EmissiveColor", glow.maxColorComponent > 0.001f ? glow : Color.white);
+                        }
                         remade[src] = mat;
                     }
                     mats[i] = mat;

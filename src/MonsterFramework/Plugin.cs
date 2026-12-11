@@ -32,6 +32,8 @@ namespace MonsterFramework
             var harmony = new Harmony(Guid);
             harmony.PatchAll(typeof(Patches));
             Hooks.LeaveOursAlone(harmony);
+            Prey.Bind(Config);
+            Prey.Patch(harmony);
 #if DEBUG
             SelfTest.Start(gameObject);
 #endif

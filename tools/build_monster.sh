@@ -11,7 +11,7 @@ U="$F/../lethal-company/unity-project"
 rm -rf "$U/Assets/MonsterFramework" "$U/Assets/MonsterFramework.meta" "$U/MonsterBuild"
 mkdir -p "$U/Assets/MonsterFramework/Editor" "$U/Assets/MonsterFramework/Monster"
 cp "$F/unity/MonsterBundleBuilder.cs" "$U/Assets/MonsterFramework/Editor/"
-find "$MODEL" -maxdepth 2 -type f \( -iname '*.fbx' -o -iname '*.png' -o -iname '*.jpg' -o -iname '*.tga' -o -iname '*.wav' -o -iname '*.ogg' -o -iname '*.mp3' \) \
+find "$MODEL" -maxdepth 2 -type f \( -iname '*.fbx' -o -iname '*.png' -o -iname '*.jpg' -o -iname '*.tga' -o -iname '*.wav' -o -iname '*.ogg' -o -iname '*.mp3' -o -iname 'glow.txt' \) \
   -exec cp {} "$U/Assets/MonsterFramework/Monster/" \;
 "/c/Program Files/Unity/Hub/Editor/2022.3.62f2/Editor/Unity.exe" -batchmode -projectPath "$(cygpath -w "$U")" \
   -executeMethod MonsterBundleBuilder.Build -quit -logFile "$(cygpath -w "$U/monster-build.log")" -monsterBundle "$NAME" || true

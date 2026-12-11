@@ -25,8 +25,9 @@ namespace MonsterFramework
         internal Motion Motion;
         internal const int Roam = 0, Chase = 1, Flee = 2;
         const float Sense = 5f;
-        float fleeUntil, lostSince, nextHit;
-        bool roared;
+        float fleeUntil, lostSince, nextHit, nextIdle, preyHitAt;
+        bool roared, wasStunned;
+        AudioSource loop;
 
         public override void Awake()
         {
@@ -52,6 +53,9 @@ namespace MonsterFramework
                 catch (Exception x) { Plugin.Log.LogError($"{Type.Name}'s mechanic failed to start: {x}"); Mechanic = null; }
             }
             if (IsOwner) StartSearch(transform.position);
+            ScheduleIdle();
+            StartMoveLoop();
+            if (Type != null && Type.Spec.Prey) Prey.Add(this);
             Api.RaiseSpawned(this);
         }
 
@@ -60,9 +64,11 @@ namespace MonsterFramework
         public override void Update()
         {
             base.Update();
-            if (isEnemyDead) return;
+            if (isEnemyDead) { if (loop != null && loop.isPlaying) loop.Stop(); return; }
+            UpdateSounds();
             try { Mechanic?.OnUpdate(); } catch (Exception x) { Plugin.Log.LogWarning($"{Type?.Name}'s mechanic: {x.Message}"); }
             if (!IsOwner) return;
+            if (nextIdle > 0f && Time.time >= nextIdle) { ScheduleIdle(); if (stunNormalizedTimer <= 0f) PlaySound(MonsterSounds.Idle); }
             if (stunNormalizedTimer > 0f) { agent.speed = 0f; return; }
             agent.speed = currentBehaviourStateIndex == Roam && Type?.Spec.Behaviour == HuntStyle.Ambusher ? 0f : Speed(currentBehaviourStateIndex != Roam);
         }
@@ -94,6 +100,7 @@ namespace MonsterFramework
                     // it also notices anyone close by, whichever way it faces
                     if (seen == null) seen = StartOfRound.Instance.allPlayerScripts.FirstOrDefault(p => PlayerIsTargetable(p) && Vector3.Distance(p.transform.position, transform.position) < Sense);
                     if (seen != null) Begin(seen);
+                    else if (spec == null || !spec.Prey) Prey.Steer(this, sight);   // nobody in sight: goes for prey it can see
                     break;
                 }
                 case Chase:
@@ -101,7 +108,7 @@ namespace MonsterFramework
                     if (targetPlayer == null || !PlayerIsTargetable(targetPlayer)) { Lose(); break; }
                     bool sees = CheckLineOfSightForPosition(targetPlayer.gameplayCamera.transform.position, 120f, (int)sight + 10, 2f);
                     if (sees) lostSince = Time.time;
-                    else if (Time.time - lostSince > 6f) { Lose(); break; }
+                    else if (Time.time - lostSince > (spec?.LoseSightAfter ?? 6f)) { Lose(); break; }
                     SetDestinationToPosition(targetPlayer.transform.position, checkForPath: false);
                     movingTowardsTargetPlayer = true;
                     break;
@@ -142,7 +149,7 @@ namespace MonsterFramework
             lostSince = Time.time;
             if (currentSearch.inProgress) StopSearch(currentSearch);
             SwitchToBehaviourState(Chase);
-            if (!roared && Type?.Spec.Roar != null) { roared = true; creatureVoice.PlayOneShot(Type.Spec.Roar); }
+            if (!roared) { roared = true; PlaySound(MonsterSounds.Notice); }
         }
 
         void Lose()
@@ -166,7 +173,7 @@ namespace MonsterFramework
             Hooks.BeforePlayerHit(this, p, damage);
             Motion?.Lunge();
             Net.Lunge(this);
-            if (Type?.Spec.Attack != null) creatureSFX.PlayOneShot(Type.Spec.Attack);
+            PlaySound(MonsterSounds.Attack);   // the hit happens on the hit player's computer; everyone hears it
             var push = (p.transform.position - transform.position); push.y = 0f;
             p.DamagePlayer(damage, true, true, CauseOfDeath.Mauling, 0, false, push.normalized * 6f);
             Api.RaisePlayerHit(this, p, damage);
@@ -181,7 +188,8 @@ namespace MonsterFramework
             int dmg = Mathf.Max(1, force);
             enemyHP -= dmg;
             Motion?.Flinch();
-            if (Type?.Spec.Hurt != null && !playHitSFX) creatureSFX.PlayOneShot(Type.Spec.Hurt);
+            // every computer takes the hit, so every computer plays it: the variant comes from the health left (the same everywhere)
+            PlayLocal(Type?.Sounds?.IndexOf(MonsterSounds.Hurt) ?? -1, enemyHP + 7 * MaxHealth);
             try { Mechanic?.OnHurt(dmg, playerWhoHit); } catch (Exception x) { Plugin.Log.LogWarning($"{Type?.Name}'s mechanic: {x.Message}"); }
             Api.RaiseHurt(this, dmg, playerWhoHit);
             if (!IsOwner) return;
@@ -195,8 +203,105 @@ namespace MonsterFramework
             base.KillEnemy(destroy);
             if (!isEnemyDead) return;
             Motion?.Die();
+            Prey.Remove(this);
+            PlayLocal(Type?.Sounds?.IndexOf(MonsterSounds.Die) ?? -1, (int)(NetworkObjectId % 997));
             try { Mechanic?.OnDeath(); } catch (Exception x) { Plugin.Log.LogWarning($"{Type?.Name}'s mechanic: {x.Message}"); }
             Api.RaiseKilled(this);
+        }
+
+        public override void OnDestroy()
+        {
+            Prey.Remove(this);
+            base.OnDestroy();
+        }
+
+        /// <summary>Prey only (<see cref="MonsterSpec.Prey"/>), on its owner: a hunting monster touching it costs it a hit,
+        /// at most once per <see cref="MonsterSpec.PreyHitEvery"/>. Monsters that already hurt what they bump into (the game's
+        /// own code) hurt it as well, through <see cref="HitEnemy"/>.</summary>
+        public override void OnCollideWithEnemy(Collider other, EnemyAI collidedEnemy = null)
+        {
+            base.OnCollideWithEnemy(other, collidedEnemy);
+            if (!IsOwner || isEnemyDead || Type == null || !Type.Spec.Prey || collidedEnemy == null || collidedEnemy.isEnemyDead) return;
+            if (Time.time < preyHitAt || !Prey.IsHunter(collidedEnemy)) return;
+            preyHitAt = Time.time + Mathf.Max(0.2f, Type.Spec.PreyHitEvery);
+            Api.Damage(this, 1, null);
+        }
+
+        // ---------------- sounds ----------------
+        /// <summary>The move loop (every computer): on while it moves, louder the faster it goes.</summary>
+        void StartMoveLoop()
+        {
+            int evt = Type?.Sounds?.IndexOf(MonsterSounds.Move) ?? -1;
+            if (evt < 0 || creatureVoice == null) return;
+            var go = new GameObject("MoveLoop");
+            go.transform.SetParent(transform, false);
+            loop = go.AddComponent<AudioSource>();
+            loop.clip = Type.Sounds.Clip(evt, (int)(NetworkObjectId % 97));
+            loop.loop = true; loop.playOnAwake = false; loop.spatialBlend = 1f; loop.rolloffMode = AudioRolloffMode.Linear;
+            loop.maxDistance = creatureSFX != null ? creatureSFX.maxDistance : 30f; loop.dopplerLevel = 0f;
+            loop.outputAudioMixerGroup = creatureVoice.outputAudioMixerGroup;
+            loop.volume = 0f;
+            loop.time = UnityEngine.Random.Range(0f, Mathf.Max(0f, loop.clip.length - 0.1f));   // two side by side don't hum in step
+            loop.Play();
+        }
+
+        /// <summary>Every computer, every frame: the move loop's volume, and the stun sound when a stun starts.</summary>
+        void UpdateSounds()
+        {
+            bool stunned = stunNormalizedTimer > 0f;
+            if (stunned && !wasStunned) PlayLocal(Type?.Sounds?.IndexOf(MonsterSounds.Stun) ?? -1, enemyHP + 3);
+            wasStunned = stunned;
+            if (loop == null) return;
+            float speed = Motion != null ? Motion.Speed : 0f;
+            float want = stunned ? 0f : Mathf.Lerp(0.35f, 1f, Mathf.Clamp01(speed / 4f)) * (Type?.SoundVolume?.Value ?? 1f);
+            loop.volume = Mathf.MoveTowards(loop.volume, want, Time.deltaTime * 2f);
+        }
+
+        void ScheduleIdle()
+        {
+            var spec = Type?.Spec;
+            if (spec == null || spec.IdleEvery <= 0f || Type.Sounds == null || !Type.Sounds.Has(MonsterSounds.Idle)) { nextIdle = 0f; return; }
+            nextIdle = Time.time + UnityEngine.Random.Range(spec.IdleEvery, Mathf.Max(spec.IdleEvery, spec.IdleEveryMax));
+        }
+
+        /// <summary>Plays one of its sounds by event name (idle, notice, attack, hurt, die or its own), from the monster, for
+        /// everyone. Call it on any computer, once: it picks the clip and tells the others. Does nothing if it has no such sound.</summary>
+        public void PlaySound(string soundEvent)
+        {
+            int evt = Type?.Sounds?.IndexOf(soundEvent) ?? -1;
+            if (evt < 0) return;
+            int clip = UnityEngine.Random.Range(0, Type.Sounds.Count(evt));
+            PlayLocal(evt, clip);
+            Net.Sound(this, evt, clip);
+        }
+
+        /// <summary>Plays a sound on this computer only (every computer calls it for things every computer sees).</summary>
+        internal void PlayLocal(int evt, int clip)
+        {
+            var set = Type?.Sounds;
+            var c = set?.Clip(evt, clip);
+            if (c == null) return;
+            string name = set.Events[evt];
+            // body sounds (a strike, a hit) from the body, the rest from its voice
+            var src = name == MonsterSounds.Attack || name == MonsterSounds.Hurt ? creatureSFX : creatureVoice;
+            if (src == null) return;
+            float vol = Type.SoundVolume?.Value ?? 1f;
+            if (vol <= 0f) return;
+            src.PlayOneShot(c, vol);
+            try { WalkieTalkie.TransmitOneShotAudio(src, c, vol); } catch { }
+            if (Type.Spec.SoundsAttractMonsters && RoundManager.Instance != null)
+                RoundManager.Instance.PlayAudibleNoise(transform.position, Type.Spec.SoundRange * 0.6f, 0.6f, 0, false, 0);
+        }
+
+        // ---------------- mechanic messages ----------------
+        /// <summary>Sends two numbers to this monster's mechanic on every computer (this one too): <see cref="MonsterMechanic.OnMessage"/>.</summary>
+        public void SendToAll(int code, int value) { Net.Mech(this, code, value, toServerOnly: false); }
+        /// <summary>Sends two numbers to this monster's mechanic on the host only (straight away if this is the host).</summary>
+        public void SendToServer(int code, int value) { Net.Mech(this, code, value, toServerOnly: true); }
+
+        internal void Deliver(int code, int value)
+        {
+            try { Mechanic?.OnMessage(code, value); } catch (Exception x) { Plugin.Log.LogWarning($"{Type?.Name}'s mechanic: {x.Message}"); }
         }
     }
 }
