@@ -1,0 +1,75 @@
+using System.IO;
+using BepInEx;
+using BepInEx.Configuration;
+using BepInEx.Logging;
+using MonsterFramework;
+using UnityEngine;
+
+namespace ViroxDrone
+{
+    /// <summary>Virox Drone: a monster built on Monster Framework. The Company's first, failed try at a worker, left behind on
+    /// the moons: weak, slow, glowing, and drawn to the dead, whose bodies it turns into more drones (ViroxDroneMechanic.cs).
+    /// It wanders in and out of the facility, follows only someone it can see, and other monsters hunt it like a player. Its model ("Numen Drone (rig)" by
+    /// DM-913, CC BY 4.0), textures, glow and sounds are in the asset bundle "viroxdrone" next to the DLL, built from model/
+    /// by tools/build.sh.</summary>
+    [BepInPlugin(Guid, Name, Version)]
+    [BepInDependency(MonsterFramework.Plugin.Guid)]
+    public class Plugin : BaseUnityPlugin
+    {
+        public const string Guid = "nine78.viroxdrone", Name = "Virox Drone", Version = "0.1.0";
+        internal static ManualLogSource Log;
+        internal static ConfigEntry<int> MaxDrones, DronesPerBody;
+        internal static ConfigEntry<float> NoticeRange, NoticeDelay, ChannelTime, HoverHeight, GlowStrength, LightLumens;
+        internal static ConfigEntry<float> DoorChance;
+        internal static ConfigEntry<bool> GlowLight, LeaveFacility, OtherMonstersHunt;
+
+        void Awake()
+        {
+            Log = Logger;
+            // [her choice] the numbers below are defaults she may want to change; all are settings (LethalConfig shows them)
+            MaxDrones = Config.Bind("Resurrection", "MaxDrones", 8, new ConfigDescription("Drones stop building more drones from bodies once this many drones are alive, counting ones that spawned normally. The host's setting counts.", new AcceptableValueRange<int>(1, 30)));
+            DronesPerBody = Config.Bind("Resurrection", "DronesPerBody", 2, new ConfigDescription("New drones built from one dead crew member's body (fewer if MaxDrones would be passed). 0 = drones ignore bodies.", new AcceptableValueRange<int>(0, 4)));
+            NoticeRange = Config.Bind("Resurrection", "NoticeRange", 30f, new ConfigDescription("How far away a drone notices a body, in metres.", new AcceptableValueRange<float>(5f, 100f)));
+            NoticeDelay = Config.Bind("Resurrection", "NoticeDelay", 2f, new ConfigDescription("Seconds after a death before drones go for the body.", new AcceptableValueRange<float>(0f, 30f)));
+            ChannelTime = Config.Bind("Resurrection", "ConvertTime", 4f, new ConfigDescription("Seconds a drone hovers over a body before it becomes two drones. Hitting or stunning the drone, or picking the body up, stops it.", new AcceptableValueRange<float>(0.5f, 20f)));
+            LeaveFacility = Config.Bind("Wandering", "LeaveFacility", true, "Drones wander in and out of the facility through its doors, like the Masked. Nothing leads them toward the crew. The host's setting counts.");
+            DoorChance = Config.Bind("Wandering", "DoorChance", 0.35f, new ConfigDescription("Every one to two and a half minutes of roaming, the chance a drone heads for the nearest door and goes through.", new AcceptableValueRange<float>(0f, 1f)));
+            OtherMonstersHunt = Config.Bind("Wandering", "OtherMonstersHunt", true, "Other monsters hunt drones the way they hunt players (they're often killed off this way). Needs a restart; everyone should use the same setting.");
+            HoverHeight = Config.Bind("Looks", "HoverHeight", 0.5f, new ConfigDescription("How high the drone floats above the floor, in metres.", new AcceptableValueRange<float>(0f, 2f)));
+            GlowStrength = Config.Bind("Looks", "GlowStrength", 1f, new ConfigDescription("How strongly the drone glows, times the glow built into the model.", new AcceptableValueRange<float>(0f, 10f)));
+            GlowLight = Config.Bind("Looks", "GlowLight", true, "The drone lights up what's around it (a small light, no shadows). Turn off if many drones slow the game.");
+            LightLumens = Config.Bind("Looks", "LightBrightness", 60f, new ConfigDescription("How bright that light is, in lumens.", new AcceptableValueRange<float>(0f, 600f)));
+
+            var bundle = AssetBundle.LoadFromFile(Path.Combine(Path.GetDirectoryName(Info.Location), "viroxdrone"));
+            if (bundle == null) { Logger.LogError("The viroxdrone bundle is missing: reinstall the mod"); return; }
+            Api.Register(this, new MonsterSpec
+            {
+                Name = "Virox Drone",
+                Model = bundle.LoadAsset<GameObject>("Monster"),
+                ModelScale = 1f,                       // set from the size the framework logs, so the drone is about 1 m across
+                Health = 2,                            // [her choice] two shovel hits, like a hoarding bug or a snare flea
+                Damage = 10,                           // [her choice] a tenth of a player's health per sting
+                AttackCooldown = 1.2f,
+                Speed = 2.5f, ChaseSpeed = 3.5f,       // [her choice] slow: a walking player (about 4.6) walks away from it
+                SightRange = 18f,
+                LoseSightAfter = 1.5f,                 // her spec: it follows only while it sees you, and gives up soon after
+                Where = Where.Inside,                  // spawns inside; it leaves through the doors (Wandering settings)
+                Spawns = "All = 15",                   // [her choice] a little rarer than the framework's default 20
+                PowerLevel = 1f,
+                MaxCount = 2,
+                Behaviour = HuntStyle.Hunter,          // her spec: slowly follows anyone it sees until line of sight breaks
+                Mechanic = typeof(ViroxDroneMechanic),
+                DeathLine = "Was stung to death by a Virox Drone.",
+                DropTier = 0,                          // [her choice] lowest Extermination Crew drop: drones from bodies shouldn't be worth farming
+                Description = "VIROX DRONE\n\nSigurd's danger level: 15%\n\nScientific name: none on record.\n\nThe first workers the Company ever sent out. They were built to gather scrap like we do, but they came out too slow and too simple to be worth the cost, so the Company left them on the moons where they stood. They are still here. They drift through the facilities and the fields outside, humming, glowing faintly from the inside, going nowhere in particular.\n\nA drone that notices you will follow you, slowly, and sting if it reaches you. It gives up as soon as it loses sight of you. Two good hits take one apart. The other creatures kill them all the time.\n\nWhat they do with the dead is the reason to worry. Left alone with a body for a few seconds, a drone takes it apart and builds more of itself from what is inside. One death is a nuisance. A bad day can fill a facility with them.\n\nBring your dead back, or stay with them. Look closely at one that has stopped moving, and remember what they were made to be.",
+                Sounds = MonsterSounds.FromBundle(bundle),   // idle_1..N, notice, die (from her Pixabay picks); the other slots wait for her sounds
+                SoundVolume = 1f,
+                SoundRange = 25f,
+                IdleEvery = 5f, IdleEveryMax = 11f,    // [her choice] it hums often, so it's heard before it's seen
+                SoundsAttractMonsters = true,          // its hum draws Eyeless dogs (blind; they hunt by sound)
+                Prey = OtherMonstersHunt.Value,        // her spec, a setting: other monsters hunt it the way they hunt players
+                PreyHitEvery = 1f,                     // a hunting monster touching it takes a hit off it each second
+            });
+        }
+    }
+}

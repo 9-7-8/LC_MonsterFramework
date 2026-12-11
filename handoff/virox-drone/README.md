@@ -1,0 +1,38 @@
+# Virox Drone
+
+A monster for Lethal Company, built on Monster Framework.
+
+Long before the Company hired people like you, it built its first workers. The Virox Drones were meant to gather scrap,
+but they came out too slow and too simple to be worth keeping, so the Company left them on the moons where they stood.
+They are still out there, drifting through the facilities and across the fields, humming and glowing faintly from the
+inside.
+
+They aren't much of a threat on their own. A drone that sees you follows you slowly and stings if it reaches you, and it
+gives up as soon as it loses sight of you. Two good hits take one apart, and the other creatures kill them all the time.
+
+The danger is what they do with the dead. A drone left alone with a crew member's body for a few seconds takes it apart and
+builds two more drones from what's inside. Lose a few people and the facility fills up with them.
+
+## What it does
+
+- Weak: 2 hits to kill, 10 damage a sting, slower than a walking player.
+- Follows only someone it can see, and gives up when it can't. Nothing leads it to the crew.
+- Wanders in and out of the facility through its doors.
+- Turns a dead crew member's body into two more drones (up to 8 alive). Hit it, stun it or pick the body up to stop it.
+- Other monsters hunt it the way they hunt players.
+- Glows, and lights up what's around it.
+
+## Settings
+
+Resurrection: `MaxDrones` (8), `DronesPerBody` (2, 0 turns it off), `NoticeRange` (30 m), `NoticeDelay` (2 s),
+`ConvertTime` (4 s). Wandering: `LeaveFacility` (on), `DoorChance` (0.35), `OtherMonstersHunt` (on, restart). Looks:
+`HoverHeight`, `GlowStrength`, `GlowLight`, `LightBrightness`. Monster Framework adds health, damage, speed, spawns and
+volume. The host's settings count.
+
+## Credits
+
+Virox Drone model: "Numen Drone (rig)" by DM-913 (https://sketchfab.com/3d-models/numen-drone-rig-8add0f00f72a489f90ce36167942ae5d),
+licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changes: materials rebuilt for the game's renderer,
+glow added, rescaled, animated in code.
+
+Sounds from Pixabay (https://pixabay.com/sound-effects/), used under the Pixabay Content License; cut, faded and normalised.
