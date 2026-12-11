@@ -47,6 +47,7 @@ namespace MonsterFramework
             base.Start();
             Motion = gameObject.AddComponent<Motion>();
             Motion.Init(this, transform.Find("Visual"));
+            try { Look.FirstSpawn(this); } catch (Exception x) { Plugin.Log.LogWarning($"{Type?.Name}'s glow check: {x.Message}"); }
             if (Type?.Spec.Mechanic != null)
             {
                 try { Mechanic = (MonsterMechanic)Activator.CreateInstance(Type.Spec.Mechanic); Mechanic.Monster = this; Mechanic.OnSpawn(); }

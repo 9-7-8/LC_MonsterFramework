@@ -82,6 +82,9 @@ namespace MonsterFramework
         public bool Prey = false;
         /// <summary>Prey only: while a hunting monster touches it, it loses one hit this often, in seconds.</summary>
         public float PreyHitEvery = 1f;
+        /// <summary>The model's glow (its emissive map). Auto keeps it only when the game is known to draw it; a player can
+        /// change this in the settings. See <see cref="GlowMode"/>.</summary>
+        public GlowMode Glow = GlowMode.Auto;
     }
 
     /// <summary>A monster's own mechanic. One is made for each monster in the game, on every computer; override what it needs.
@@ -135,6 +138,13 @@ namespace MonsterFramework
 
         /// <summary>Play one of a framework monster's sounds by event name, from the monster, for everyone (any computer).</summary>
         public static void PlaySound(EnemyAI monster, string soundEvent) { if (monster is MonsterAI m) m.PlaySound(soundEvent); }
+
+        /// <summary>For tests and bug reports: each of the monster's materials (shader, keywords, glow map, glow colour) and
+        /// what the game's own glowing materials use.</summary>
+        public static string DescribeLook(EnemyAI monster) => Look.Describe(monster);
+
+        /// <summary>The middle of the monster's model as drawn (where a camera should aim, also once it has fallen over).</summary>
+        public static Vector3 ModelCenter(EnemyAI monster) => Look.Center(monster);
 
         /// <summary>Is this a framework monster that other monsters hunt (<see cref="MonsterSpec.Prey"/>)?</summary>
         public static bool IsPrey(EnemyAI e) => e is MonsterAI m && m.Type != null && m.Type.Spec.Prey;

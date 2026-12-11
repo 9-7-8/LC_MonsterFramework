@@ -26,8 +26,8 @@ builds two more drones from what's inside. Lose a few people and the facility fi
 
 Resurrection: `MaxDrones` (8), `DronesPerBody` (2, 0 turns it off), `NoticeRange` (30 m), `NoticeDelay` (2 s),
 `ConvertTime` (4 s). Wandering: `LeaveFacility` (on), `DoorChance` (0.35), `OtherMonstersHunt` (on, restart). Looks:
-`HoverHeight`, `GlowStrength`, `GlowLight`, `LightBrightness`. Monster Framework adds health, damage, speed, spawns and
-volume. The host's settings count.
+`HoverHeight`, `GlowStrength`, `GlowLight`, `LightBrightness`. Monster Framework adds health, damage, speed, spawns,
+volume and `Glow` (Auto, Map or Off). The host's settings count.
 
 ## Credits
 

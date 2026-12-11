@@ -27,6 +27,7 @@ namespace MonsterFramework
         internal ConfigEntry<int> Health, Damage, MaxCount;
         internal ConfigEntry<float> Speed, PowerLevel, SoundVolume;
         internal ConfigEntry<string> Spawns;
+        internal ConfigEntry<GlowMode> Glow;
         internal string Key;          // normalised name
         internal Transform Visual;    // the model holder inside the prefab
         internal SoundSet Sounds;     // its sounds by event, numbered the same on every computer
@@ -61,6 +62,7 @@ namespace MonsterFramework
             Spawns = cfg.Bind(s, "Spawns", Spec.Spawns, "Where and how often it spawns: moon = weight, separated by commas (All, Vanilla, Modded, or a moon's name). Needs a restart.");
             MaxCount = cfg.Bind(s, "MaxCount", Spec.MaxCount, new ConfigDescription("At most this many at once. Needs a restart.", new AcceptableValueRange<int>(0, 50)));
             PowerLevel = cfg.Bind(s, "PowerLevel", Spec.PowerLevel, new ConfigDescription("How much of a moon's monster budget it uses. Needs a restart.", new AcceptableValueRange<float>(0f, 10f)));
+            Glow = cfg.Bind(s, "Glow", Spec.Glow, $"The {Spec.Name}'s glow from its model. Auto keeps it only when the game is known to draw it (otherwise the whole model can glow white); Map always keeps it; Off turns it off. Needs a restart.");
             SoundVolume = cfg.Bind(s, "SoundVolume", Mathf.Clamp(Spec.SoundVolume, 0f, 2f), new ConfigDescription($"How loud the {Spec.Name}'s sounds are on this computer (1 = as recorded, 0 = silent).", new AcceptableValueRange<float>(0f, 2f)));
             LethalConfigSupport.TryRegister(cfg, Plugin.Description, Plugin.Log, s + "/Health", s + "/Damage", s + "/SpeedMultiplier", s + "/SoundVolume");
         }
@@ -183,6 +185,8 @@ namespace MonsterFramework
         }
 
         static readonly Dictionary<Material, Material> remade = new Dictionary<Material, Material>();
+        /// <summary>The framework's remade materials (so the glow check can tell them from the game's own).</summary>
+        internal static IEnumerable<Material> Remade => remade.Values;
 
         /// <summary>A material built into a bundle carries a copy of the shader that this game build may not draw (it shows
         /// magenta), so every material is made again on the game's own HDRP/Lit, keeping its textures, colour and finish.</summary>
@@ -200,12 +204,16 @@ namespace MonsterFramework
                     if (!remade.TryGetValue(src, out var mat))
                     {
                         mat = new Material(lit) { name = src.name };
+                        // the bundle's material had its keywords set by HDRP's own editor code (MonsterBundleBuilder); a material
+                        // made here starts with none, and a mix the game's build doesn't carry is drawn wrongly (a glow map
+                        // ignored, so the whole model glows), so its keywords come along too
+                        try { mat.shaderKeywords = src.shaderKeywords; } catch (Exception x) { Plugin.Log.LogDebug($"keywords of {src.name}: {x.Message}"); }
                         foreach (var t in new[] { "_BaseColorMap", "_NormalMap", "_MaskMap", "_EmissiveColorMap" })
                             if (src.HasProperty(t) && src.GetTexture(t) != null) mat.SetTexture(t, src.GetTexture(t));
                         if (src.HasProperty("_MainTex") && src.GetTexture("_MainTex") != null && mat.GetTexture("_BaseColorMap") == null) mat.SetTexture("_BaseColorMap", src.GetTexture("_MainTex"));
                         if (src.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", src.GetColor("_BaseColor"));
                         foreach (var f in new[] { "_Metallic", "_Smoothness", "_NormalScale" }) if (src.HasProperty(f)) mat.SetFloat(f, src.GetFloat(f));
-                        if (mat.GetTexture("_NormalMap") != null) mat.EnableKeyword("_NORMALMAP");
+                        if (mat.GetTexture("_NormalMap") != null) { mat.EnableKeyword("_NORMALMAP"); if (!src.IsKeywordEnabled("_NORMALMAP_OBJECT_SPACE")) mat.EnableKeyword("_NORMALMAP_TANGENT_SPACE"); }
                         if (mat.GetTexture("_MaskMap") != null) mat.EnableKeyword("_MASKMAP");
                         // a glow (built by MonsterBundleBuilder from an emissive map or the texture's bright parts) keeps its
                         // colour, strength and how much the camera's exposure dims it; without these it would barely show

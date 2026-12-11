@@ -9,4 +9,20 @@ The framework change is the commit before this one on this branch. These files g
 5. Sounds: The four chosen Pixabay sounds (idle, notice/aggro, death, resurrect). Download them only if no sign-in is needed, then cut them with tools/cut_sounds.py (it needs ffmpeg; ask before installing it).
 6. Test under procedures/testing-plan.md, using the cheapest-first test list in the design notes (sent separately; DESIGN.md files are kept out of this repo).
 
+## The all-white glow (fix after your first solo run)
+
+Likely cause: the framework's material remake made a fresh HDRP/Lit material with only a few keywords switched on, so its mix (no _NORMALMAP_TANGENT_SPACE, for one) probably isn't among the shader versions the game ships. The game then draws a version without the glow map, and `_EmissiveColor` (white × 12) covers the whole body.
+
+What changed in the framework (Look.cs, MonsterType.cs, MonsterAI.cs, Api.cs, SelfTest.cs):
+- The remake copies the bundle material's keywords (set by HDRP's own editor code) and adds _NORMALMAP_TANGENT_SPACE with a normal map.
+- New per-monster setting `Glow` (Auto, Map, Off; default Auto). At each type's first spawn, Auto looks for one of the game's own glowing HDRP/Lit materials with the same keywords (extra ones allowed only if harmless). If one exists it copies that keyword set and keeps the glow; else it tries again without the metal map; else it turns the glow off (map removed, `_EmissiveColor` black). The glow colour stays, so the drone's light keeps its colour. Each decision is logged as "Virox Drone's glow on <material>: ...".
+- `Api.DescribeLook(monster)` gives each material's shader, keywords, glow map, `_EmissiveColor`, LDR colour, `_UseEmissiveIntensity`, `_EmissiveExposureWeight`, and the game's most common glowing keyword sets. It's logged at first spawn, and the self-test logs it as a FACT after each "-alive" picture. Please add the same FACT to the drone's own test.
+- `Api.ModelCenter(monster)` gives the middle of the model as drawn. The framework's "dead" pictures now aim there; please aim the drone's dead picture the same way.
+- The drone keeps its light colour without the map, and warns once that only its light shows.
+
+What to run, in one game run:
+1. As it comes (Glow = Auto): take the alive picture, and copy the glow log lines and the look FACT into your notes for Duet.
+2. Set `Plugin.GlowStrength.Value = 0` in the test before a second alive picture. With the map kept, that should show the plain textures with no glow at all.
+3. If Auto kept the glow and it's still white, set `Glow = Off` in the config (BepInEx/config, section "Monster - Virox Drone") and take one more picture; tell Duet, and the drone's spec default becomes Off (light only).
+
 Leave notes for Duet in your final message as usual.

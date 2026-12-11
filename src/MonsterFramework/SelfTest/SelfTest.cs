@@ -129,6 +129,14 @@ namespace MonsterFramework
                 Me.TeleportPlayer(node.transform.position); Me.isInsideFactory = true;
             }
 
+            /// <summary>Looks at the middle of a monster's model, wherever it ended up (a dead model can lie well off its spot).</summary>
+            static IEnumerator LookAtModel(EnemyAI e)
+            {
+                var c = Api.ModelCenter(e);
+                var floor = e.transform.position.y;
+                yield return LookFrom(new Vector3(c.x, floor, c.z), Mathf.Max(0.1f, c.y - floor));
+            }
+
             /// <summary>Stands about 3 m from a spot, on the side it's open towards, with the helmet light on, and looks at it.</summary>
             static IEnumerator LookFrom(Vector3 spot, float up)
             {
@@ -258,7 +266,7 @@ namespace MonsterFramework
                 Check(m.isEnemyDead && killed > k0 && mechDeath > 0, "enough damage kills it, MonsterKilled fired and the mechanic heard it");
                 yield return new WaitForSeconds(1.2f);
                 Check(Quaternion.Angle(visual.localRotation, Quaternion.identity) > 60f, "the model topples over", $"{Quaternion.Angle(visual.localRotation, Quaternion.identity):0}°");
-                yield return LookFrom(m.transform.position, 0.4f);
+                yield return LookAtModel(m);
                 yield return Picture("dead");
                 if (Hooks.HunterPresent)
                 {
@@ -321,6 +329,7 @@ namespace MonsterFramework
                         x.stunNormalizedTimer = 4f;   // holds still for its portrait
                         yield return LookFrom(x.transform.position, t.Size.y * 0.5f);
                         yield return Picture(MonsterType.Norm(t.Name) + "-alive");
+                        Fact($"{t.Name}'s look: {Api.DescribeLook(x)}");
                         x.stunNormalizedTimer = -1f;
                         var p0 = x.transform.position;
                         yield return new WaitForSeconds(3f);
@@ -329,7 +338,7 @@ namespace MonsterFramework
                         yield return Until(() => x.isEnemyDead, 3f);
                         Check(x.isEnemyDead, $"{t.Name}: dies");
                         yield return new WaitForSeconds(1.2f);
-                        yield return LookFrom(x.transform.position, 0.3f);
+                        yield return LookAtModel(x);
                         yield return Picture(MonsterType.Norm(t.Name) + "-dead");
                         if (Hooks.HunterPresent)
                         {
