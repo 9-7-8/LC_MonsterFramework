@@ -68,6 +68,8 @@ public static class MonsterBundleBuilder
 
         // one HDRP/Lit material per material on the model, with its texture: the material's own, else a picture named like
         // the material, else the only picture in the folder
+        // with several materials, a picture named for one material is never put on another
+        oneMaterial = inst.GetComponentsInChildren<Renderer>(true).SelectMany(r => r.sharedMaterials).Where(m => m != null).Select(m => m.name).Distinct().Count() <= 1;
         var made = new Dictionary<string, Material>();
         foreach (var r in inst.GetComponentsInChildren<Renderer>(true))
         {
@@ -93,7 +95,10 @@ public static class MonsterBundleBuilder
                     hd = new Material(lit) { name = "Monster_" + key };
                     if (tex != null) { hd.SetTexture("_BaseColorMap", tex); col = Color.white; }
                     hd.SetColor("_BaseColor", col);
-                    var normal = pngs.FirstOrDefault(p => p.ToLowerInvariant().Contains("normal"));
+                    // the normal map named after this material first (models with several materials), else the only one
+                    var normals = pngs.Where(p => p.ToLowerInvariant().Contains("normal")).ToList();
+                    var normal = normals.FirstOrDefault(p => Path.GetFileNameWithoutExtension(p).ToLowerInvariant().Contains(key.ToLowerInvariant()))
+                        ?? (normals.Count == 1 ? normals[0] : null);
                     if (normal != null) { hd.SetTexture("_NormalMap", AssetDatabase.LoadAssetAtPath<Texture2D>(normal)); hd.EnableKeyword("_NORMALMAP"); }
                     hd.SetFloat("_Metallic", 0f); hd.SetFloat("_Smoothness", 0.3f);
                     string maskFrom = Mask(hd, m, key, tex, pngs);
@@ -139,6 +144,7 @@ public static class MonsterBundleBuilder
     //   strength = 12                (how strongly it glows; the game's own setting can change it later)
     //   exposure = 0.25              (0 = glows the same in the dark and in daylight, 1 = dimmed like everything else)
     // Without glow.txt, only a model with an emissive map glows (strength 12).
+    static bool oneMaterial = true;
     static readonly Dictionary<string, string> glow = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     static bool glowFile;
 
@@ -175,7 +181,7 @@ public static class MonsterBundleBuilder
                 string stem = baseTex != null ? baseTex.name.ToLowerInvariant().Split('_')[0] : "";
                 var pick = cands.FirstOrDefault(p => Path.GetFileNameWithoutExtension(p).ToLowerInvariant().Contains(key.ToLowerInvariant()))
                     ?? (stem.Length > 0 ? cands.FirstOrDefault(p => Path.GetFileNameWithoutExtension(p).ToLowerInvariant().StartsWith(stem)) : null)
-                    ?? (cands.Count == 1 ? cands[0] : null);
+                    ?? (cands.Count == 1 && oneMaterial ? cands[0] : null);
                 if (pick != null) { map = AssetDatabase.LoadAssetAtPath<Texture2D>(pick); where = "the picture " + Path.GetFileName(pick); }
             }
             if (map != null && src != null && src.HasProperty("_EmissionColor") && src.GetColor("_EmissionColor").maxColorComponent > 0.01f) tint = src.GetColor("_EmissionColor");
@@ -237,7 +243,7 @@ public static class MonsterBundleBuilder
             string stem = baseTex != null ? baseTex.name.ToLowerInvariant().Split('_')[0] : "";
             var pick = cands.FirstOrDefault(p => Path.GetFileNameWithoutExtension(p).ToLowerInvariant().Contains(key.ToLowerInvariant()))
                 ?? (stem.Length > 0 ? cands.FirstOrDefault(p => Path.GetFileNameWithoutExtension(p).ToLowerInvariant().StartsWith(stem)) : null)
-                ?? (cands.Count == 1 ? cands[0] : null);
+                ?? (cands.Count == 1 && oneMaterial ? cands[0] : null);
             if (pick == null) return null;
             map = AssetDatabase.LoadAssetAtPath<Texture2D>(pick); where = "the picture " + Path.GetFileName(pick);
         }
