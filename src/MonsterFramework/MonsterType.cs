@@ -159,6 +159,7 @@ namespace MonsterFramework
             // a model brings no scripts of its own: its animator (if any) and colliders would fight the framework
             foreach (var a in m.GetComponentsInChildren<Animator>(true)) UnityEngine.Object.Destroy(a);
             foreach (var c in m.GetComponentsInChildren<Collider>(true)) UnityEngine.Object.Destroy(c);
+            ToBindPose(m);
             m.transform.localRotation = Quaternion.Euler(0f, Spec.ModelTurn, 0f);
             Remake(m);
             int enemies = LayerMask.NameToLayer("Enemies");
@@ -241,6 +242,37 @@ namespace MonsterFramework
         {
             var b = DrawnBounds(m, m.transform.parent.worldToLocalMatrix);
             return b.size != Vector3.zero ? b : new Bounds(new Vector3(0f, 0.9f, 0f), new Vector3(1f, 1.8f, 1f));
+        }
+
+        /// <summary>Puts every bone of the model's skinned meshes where the mesh's bind pose says it belongs, so the mesh is
+        /// drawn the way it was modelled. The framework plays no clips, and a model converted from glTF can keep its bones in
+        /// an animation's pose (render check run 4, 2026-12-11: meshes torn into spikes up to 10 m long). Parents go first;
+        /// a bone used by several meshes takes the first one's bind pose.</summary>
+        public static void ToBindPose(GameObject m)
+        {
+            var want = new Dictionary<Transform, Matrix4x4>();
+            foreach (var sk in m.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                if (sk.sharedMesh == null) continue;
+                var bones = sk.bones; var binds = sk.sharedMesh.bindposes;
+                var at = sk.transform.localToWorldMatrix;
+                for (int i = 0; i < bones.Length && i < binds.Length; i++)
+                    if (bones[i] != null && !want.ContainsKey(bones[i])) want[bones[i]] = at * binds[i].inverse;
+            }
+            if (want.Count == 0) return;
+            // parents before children: sort by depth
+            int Depth(Transform t) { int d = 0; while (t != null) { d++; t = t.parent; } return d; }
+            foreach (var kv in want.OrderBy(k => Depth(k.Key)))
+            {
+                var t = kv.Key;
+                var local = (t.parent != null ? t.parent.worldToLocalMatrix : Matrix4x4.identity) * kv.Value;
+                var pos = (Vector3)local.GetColumn(3);
+                var sx = ((Vector3)local.GetColumn(0)).magnitude; var sy = ((Vector3)local.GetColumn(1)).magnitude; var sz = ((Vector3)local.GetColumn(2)).magnitude;
+                if (sx < 1e-8f || sy < 1e-8f || sz < 1e-8f) continue;
+                if (local.determinant < 0f) sx = -sx;
+                var rot = Quaternion.LookRotation((Vector3)local.GetColumn(2) / sz, (Vector3)local.GetColumn(1) / sy);
+                t.localPosition = pos; t.localRotation = rot; t.localScale = new Vector3(sx, sy, sz);
+            }
         }
 
         /// <summary>Where a model's meshes are really drawn, in the space <paramref name="toSpace"/> maps world points into (zero
