@@ -239,14 +239,20 @@ namespace MonsterFramework
 
         static Bounds Bounds(GameObject m)
         {
-            var root = m.transform.parent;
+            var b = DrawnBounds(m, m.transform.parent.worldToLocalMatrix);
+            return b.size != Vector3.zero ? b : new Bounds(new Vector3(0f, 0.9f, 0f), new Vector3(1f, 1.8f, 1f));
+        }
+
+        /// <summary>Where a model's meshes are really drawn, in the space <paramref name="toSpace"/> maps world points into (zero
+        /// size if it has none). A skinned mesh is measured as its bones pose it now (SkinnedMeshRenderer.BakeMesh), not by its
+        /// mesh's own bounds: the framework plays no clips, so the bones keep the pose the file left them in, and in models
+        /// converted from glTF that pose can be far from the bind pose (render check run 3, 2026-12-11: drawn up to 70 m from
+        /// where the mesh bounds said, lying down, or under the floor).</summary>
+        public static Bounds DrawnBounds(GameObject m, Matrix4x4 toSpace)
+        {
             bool any = false; var b = new Bounds();
-            foreach (var r in m.GetComponentsInChildren<Renderer>(true))
+            void Add(Bounds mb, Matrix4x4 to)
             {
-                Mesh mesh = r is SkinnedMeshRenderer sk ? sk.sharedMesh : r.GetComponent<MeshFilter>()?.sharedMesh;
-                if (mesh == null) continue;
-                var mb = mesh.bounds;
-                var to = root.worldToLocalMatrix * r.transform.localToWorldMatrix;
                 for (int i = 0; i < 8; i++)
                 {
                     var c = mb.center + Vector3.Scale(mb.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
@@ -254,7 +260,35 @@ namespace MonsterFramework
                     if (!any) { b = new Bounds(w, Vector3.zero); any = true; } else b.Encapsulate(w);
                 }
             }
-            return any ? b : new Bounds(new Vector3(0f, 0.9f, 0f), new Vector3(1f, 1.8f, 1f));
+            foreach (var r in m.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r is SkinnedMeshRenderer sk)
+                {
+                    if (sk.sharedMesh == null) continue;
+                    var baked = new Mesh();
+                    try
+                    {
+                        sk.BakeMesh(baked, true);
+                        baked.RecalculateBounds();
+                        if (baked.vertexCount > 0) Add(baked.bounds, toSpace * sk.transform.localToWorldMatrix);
+                        else Add(sk.sharedMesh.bounds, toSpace * sk.transform.localToWorldMatrix);
+                    }
+                    catch (Exception x)
+                    {
+                        Plugin.Log.LogDebug($"measuring {r.name} posed: {x.Message}");
+                        Add(sk.sharedMesh.bounds, toSpace * sk.transform.localToWorldMatrix);
+                    }
+                    finally { UnityEngine.Object.Destroy(baked); }
+                    // its culling box follows the pose too, or a mesh drawn away from its bind pose is culled while on screen
+                    sk.updateWhenOffscreen = true;
+                }
+                else
+                {
+                    var mesh = r.GetComponent<MeshFilter>()?.sharedMesh;
+                    if (mesh != null) Add(mesh.bounds, toSpace * r.transform.localToWorldMatrix);
+                }
+            }
+            return any ? b : new Bounds();
         }
 
         static bool namesChecked;
