@@ -1,0 +1,278 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using BepInEx;
+using BepInEx.Configuration;
+using LethalLib.Modules;
+using Unity.Netcode;
+using UnityEngine;
+using UnityEngine.AI;
+
+namespace MonsterFramework
+{
+    /// <summary>One registered monster: its spec, its settings, the game's EnemyType and the network prefab built for it.</summary>
+    public class MonsterType
+    {
+        internal static readonly List<MonsterType> All = new List<MonsterType>();
+
+        public MonsterSpec Spec { get; private set; }
+        public EnemyType EnemyType { get; private set; }
+        public GameObject Prefab { get; private set; }
+        public string Name => Spec.Name;
+        /// <summary>The plugin that registered it.</summary>
+        public BaseUnityPlugin Owner { get; private set; }
+
+        internal ConfigEntry<bool> Enabled;
+        internal ConfigEntry<int> Health, Damage, MaxCount;
+        internal ConfigEntry<float> Speed, PowerLevel;
+        internal ConfigEntry<string> Spawns;
+        internal string Key;          // normalised name
+        internal Transform Visual;    // the model holder inside the prefab
+
+        internal static string Norm(string s) => s == null ? "" : new string(s.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+
+        internal static MonsterType Create(BaseUnityPlugin owner, MonsterSpec spec)
+        {
+            if (spec == null || string.IsNullOrWhiteSpace(spec.Name)) { Plugin.Log.LogError("A monster without a name can't be added"); return null; }
+            if (All.Any(t => t.Key == Norm(spec.Name))) { Plugin.Log.LogError($"There's already a monster called {spec.Name}"); return null; }
+            if (spec.Mechanic != null && !typeof(MonsterMechanic).IsAssignableFrom(spec.Mechanic)) { Plugin.Log.LogError($"{spec.Name}: its Mechanic isn't a MonsterMechanic"); return null; }
+            var t = new MonsterType { Spec = spec, Owner = owner, Key = Norm(spec.Name) };
+            t.BindSettings();
+            All.Add(t);
+            if (!t.Enabled.Value) { Plugin.Log.LogInfo($"{spec.Name} is turned off in the settings"); return t; }
+            t.Build();
+            t.RegisterSpawns();
+            Hooks.Registered(t);
+            Plugin.Log.LogInfo($"{spec.Name} added (from {owner?.Info?.Metadata?.Name ?? "?"}): {t.Health.Value} health, {t.Damage.Value} damage, spawns {t.Spawns.Value}");
+            return t;
+        }
+
+        void BindSettings()
+        {
+            var cfg = Plugin.Instance.Config;
+            string s = "Monster - " + Spec.Name;
+            Enabled = cfg.Bind(s, "Enabled", true, $"{Spec.Name} spawns at all. Needs a restart.");
+            Health = cfg.Bind(s, "Health", Spec.Health, new ConfigDescription($"Hits to kill a {Spec.Name} with a shovel. The host's setting counts.", new AcceptableValueRange<int>(1, 1000)));
+            Damage = cfg.Bind(s, "Damage", Spec.Damage, new ConfigDescription($"Damage per hit on a player (100 = a full-health player).", new AcceptableValueRange<int>(0, 200)));
+            Speed = cfg.Bind(s, "SpeedMultiplier", 1f, new ConfigDescription("Walking and chasing speed, times this.", new AcceptableValueRange<float>(0.2f, 3f)));
+            Spawns = cfg.Bind(s, "Spawns", Spec.Spawns, "Where and how often it spawns: moon = weight, separated by commas (All, Vanilla, Modded, or a moon's name). Needs a restart.");
+            MaxCount = cfg.Bind(s, "MaxCount", Spec.MaxCount, new ConfigDescription("At most this many at once. Needs a restart.", new AcceptableValueRange<int>(0, 50)));
+            PowerLevel = cfg.Bind(s, "PowerLevel", Spec.PowerLevel, new ConfigDescription("How much of a moon's monster budget it uses. Needs a restart.", new AcceptableValueRange<float>(0f, 10f)));
+            LethalConfigSupport.TryRegister(cfg, Plugin.Description, Plugin.Log, s + "/Health", s + "/Damage", s + "/SpeedMultiplier");
+        }
+
+        void Build()
+        {
+            var e = ScriptableObject.CreateInstance<EnemyType>();
+            e.name = "MonsterFramework_" + Key;
+            e.enemyName = Spec.Name;
+            e.isOutsideEnemy = Spec.Where != Where.Inside;
+            e.isDaytimeEnemy = Spec.Where == Where.Daytime;
+            e.PowerLevel = PowerLevel.Value;
+            e.MaxCount = MaxCount.Value;
+            e.numberSpawned = 0;
+            e.probabilityCurve = AnimationCurve.Constant(0f, 1f, 1f);
+            e.useNumberSpawnedFalloff = false;
+            e.spawnInGroupsOf = 1;
+            e.canDie = true;
+            e.canBeStunned = true;
+            e.canBeDestroyed = true;
+            e.destroyOnDeath = false;
+            e.doorSpeedMultiplier = 1f;
+            e.stunTimeMultiplier = 1f;
+            e.stunGameDifficultyMultiplier = 0f;
+            e.loudnessMultiplier = 1f;
+            e.SizeLimit = NavSizeLimit.NoLimit;
+            e.hitBodySFX = Spec.Hurt;
+            e.deathSFX = null;
+            EnemyType = e;
+
+            var p = LethalLib.Modules.NetworkPrefabs.CreateNetworkPrefab("MonsterFramework_" + Key);
+            int enemies = LayerMask.NameToLayer("Enemies");
+            if (enemies >= 0) p.layer = enemies;
+            p.tag = "Enemy";
+            var agent = p.AddComponent<NavMeshAgent>();
+            agent.speed = Spec.Speed; agent.angularSpeed = 400f; agent.acceleration = 14f; agent.stoppingDistance = 0f;
+            agent.radius = 0.5f; agent.height = 2f; agent.obstacleAvoidanceType = ObstacleAvoidanceType.LowQualityObstacleAvoidance;
+
+            var visual = new GameObject("Visual");
+            visual.transform.SetParent(p.transform, false);
+            Visual = visual.transform;
+
+            var hit = new GameObject("Collision");
+            hit.transform.SetParent(p.transform, false);
+            if (enemies >= 0) hit.layer = enemies;
+            hit.tag = "Enemy";
+            var box = hit.AddComponent<BoxCollider>(); box.isTrigger = true; box.size = new Vector3(1f, 1.8f, 1f); box.center = new Vector3(0f, 0.9f, 0f);
+            var rb = hit.AddComponent<Rigidbody>(); rb.isKinematic = true; rb.useGravity = false;
+            var detect = hit.AddComponent<EnemyAICollisionDetect>();
+
+            var scan = new GameObject("ScanNode");
+            scan.transform.SetParent(p.transform, false);
+            int scanLayer = LayerMask.NameToLayer("ScanNode"); if (scanLayer >= 0) scan.layer = scanLayer;
+            var sc = scan.AddComponent<BoxCollider>(); sc.isTrigger = true; sc.size = Vector3.one; sc.center = new Vector3(0f, 1f, 0f);
+            var node = scan.AddComponent<ScanNodeProperties>();
+            node.headerText = Spec.Name; node.subText = ""; node.nodeType = 1; node.minRange = 1; node.maxRange = 30; node.requiresLineOfSight = true; node.creatureScanID = -1;
+
+            var eye = new GameObject("Eye");
+            eye.transform.SetParent(p.transform, false);
+            eye.transform.localPosition = new Vector3(0f, 1.4f, 0.2f);
+
+            var sfx = p.AddComponent<AudioSource>(); sfx.playOnAwake = false; sfx.spatialBlend = 1f; sfx.rolloffMode = AudioRolloffMode.Linear; sfx.maxDistance = 30f;
+            var voiceGo = new GameObject("Voice"); voiceGo.transform.SetParent(p.transform, false);
+            var voice = voiceGo.AddComponent<AudioSource>(); voice.playOnAwake = false; voice.spatialBlend = 1f; voice.rolloffMode = AudioRolloffMode.Linear; voice.maxDistance = 40f;
+
+            var ai = p.AddComponent<MonsterAI>();
+            ai.enemyType = e;
+            ai.eye = eye.transform;
+            ai.creatureSFX = sfx; ai.creatureVoice = voice;
+            ai.dieSFX = Spec.Die;
+            ai.AIIntervalTime = 0.2f;
+            ai.updatePositionThreshold = 0.25f;
+            ai.syncMovementSpeed = 0.22f;
+            ai.exitVentAnimationTime = 0.5f;
+            ai.enemyHP = Health.Value;
+            ai.enemyBehaviourStates = new[] { new EnemyBehaviourState { name = "Roam" }, new EnemyBehaviourState { name = "Chase" }, new EnemyBehaviourState { name = "Flee" } };
+            detect.mainScript = ai;
+            e.enemyPrefab = p;
+            Prefab = p;
+            if (Spec.Model != null) SetModel(Spec.Model);
+        }
+
+        /// <summary>Puts a model in the monster (the spec's, or one made later, before the monster first spawns). The collider,
+        /// scan box, eye and navigation size follow the model's size.</summary>
+        public void SetModel(GameObject model)
+        {
+            if (Visual == null || model == null) return;
+            for (int i = Visual.childCount - 1; i >= 0; i--) UnityEngine.Object.Destroy(Visual.GetChild(i).gameObject);
+            var m = UnityEngine.Object.Instantiate(model, Visual, false);
+            m.name = "Model";
+            m.SetActive(true);   // a model kept switched off as a template would otherwise stay invisible
+            m.transform.localPosition = Vector3.zero; m.transform.localRotation = Quaternion.identity; m.transform.localScale = Vector3.one * Spec.ModelScale;
+            // a model brings no scripts of its own: its animator (if any) and colliders would fight the framework
+            foreach (var a in m.GetComponentsInChildren<Animator>(true)) UnityEngine.Object.Destroy(a);
+            foreach (var c in m.GetComponentsInChildren<Collider>(true)) UnityEngine.Object.Destroy(c);
+            m.transform.localRotation = Quaternion.Euler(0f, Spec.ModelTurn, 0f);
+            Remake(m);
+            int enemies = LayerMask.NameToLayer("Enemies");
+            foreach (var t in m.GetComponentsInChildren<Transform>(true)) if (enemies >= 0) t.gameObject.layer = enemies;
+            var b = Bounds(m);
+            // a model whose head is at the back was made facing the other way (Blender and Unity disagree on forward): turn it
+            var head = Motion.FindHead(m.transform);
+            if (Spec.ModelTurn == 0f && head != null && Visual.InverseTransformPoint(head.position).z - b.center.z < -0.1f * Mathf.Max(b.size.x, b.size.z))
+            {
+                m.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+                b = Bounds(m);
+                Plugin.Log.LogInfo($"{Spec.Name}: its head ({head.name}) was at the back, so the model was turned around");
+            }
+            float h = Mathf.Max(0.3f, b.size.y), w = Mathf.Max(0.3f, Mathf.Max(b.size.x, b.size.z));
+            m.transform.localPosition = new Vector3(-b.center.x, -b.min.y, -b.center.z);
+            var box = Prefab.transform.Find("Collision").GetComponent<BoxCollider>();
+            box.size = new Vector3(Mathf.Max(0.6f, b.size.x), h, Mathf.Max(0.6f, b.size.z)); box.center = new Vector3(0f, h / 2f, 0f);
+            var scan = Prefab.transform.Find("ScanNode");
+            scan.localPosition = new Vector3(0f, h * 0.6f, 0f);
+            Prefab.transform.Find("Eye").localPosition = new Vector3(0f, h * 0.85f, w * 0.3f);
+            var agent = Prefab.GetComponent<NavMeshAgent>();
+            agent.radius = Mathf.Clamp(w * 0.4f, 0.3f, 1.5f); agent.height = Mathf.Clamp(h, 0.5f, 4f);
+            Size = b.size;
+        }
+
+        static readonly Dictionary<Material, Material> remade = new Dictionary<Material, Material>();
+
+        /// <summary>A material built into a bundle carries a copy of the shader that this game build may not draw (it shows
+        /// magenta), so every material is made again on the game's own HDRP/Lit, keeping its textures, colour and finish.</summary>
+        static void Remake(GameObject m)
+        {
+            var lit = Shader.Find("HDRP/Lit");
+            if (lit == null) { Plugin.Log.LogWarning("The game's HDRP/Lit shader wasn't found: models keep their own materials"); return; }
+            foreach (var r in m.GetComponentsInChildren<Renderer>(true))
+            {
+                var mats = r.sharedMaterials;
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    var src = mats[i];
+                    if (src == null) continue;
+                    if (!remade.TryGetValue(src, out var mat))
+                    {
+                        mat = new Material(lit) { name = src.name };
+                        foreach (var t in new[] { "_BaseColorMap", "_NormalMap", "_MaskMap", "_EmissiveColorMap" })
+                            if (src.HasProperty(t) && src.GetTexture(t) != null) mat.SetTexture(t, src.GetTexture(t));
+                        if (src.HasProperty("_MainTex") && src.GetTexture("_MainTex") != null && mat.GetTexture("_BaseColorMap") == null) mat.SetTexture("_BaseColorMap", src.GetTexture("_MainTex"));
+                        if (src.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", src.GetColor("_BaseColor"));
+                        foreach (var f in new[] { "_Metallic", "_Smoothness", "_NormalScale" }) if (src.HasProperty(f)) mat.SetFloat(f, src.GetFloat(f));
+                        if (mat.GetTexture("_NormalMap") != null) mat.EnableKeyword("_NORMALMAP");
+                        if (mat.GetTexture("_MaskMap") != null) mat.EnableKeyword("_MASKMAP");
+                        if (mat.GetTexture("_EmissiveColorMap") != null) { mat.EnableKeyword("_EMISSIVE_COLOR_MAP"); mat.SetColor("_EmissiveColor", Color.white); }
+                        remade[src] = mat;
+                    }
+                    mats[i] = mat;
+                }
+                r.sharedMaterials = mats;
+            }
+        }
+
+        /// <summary>The model's size, in metres.</summary>
+        public Vector3 Size { get; private set; }
+
+        static Bounds Bounds(GameObject m)
+        {
+            var root = m.transform.parent;
+            bool any = false; var b = new Bounds();
+            foreach (var r in m.GetComponentsInChildren<Renderer>(true))
+            {
+                Mesh mesh = r is SkinnedMeshRenderer sk ? sk.sharedMesh : r.GetComponent<MeshFilter>()?.sharedMesh;
+                if (mesh == null) continue;
+                var mb = mesh.bounds;
+                var to = root.worldToLocalMatrix * r.transform.localToWorldMatrix;
+                for (int i = 0; i < 8; i++)
+                {
+                    var c = mb.center + Vector3.Scale(mb.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+                    var w = to.MultiplyPoint3x4(c);
+                    if (!any) { b = new Bounds(w, Vector3.zero); any = true; } else b.Encapsulate(w);
+                }
+            }
+            return any ? b : new Bounds(new Vector3(0f, 0.9f, 0f), new Vector3(1f, 1.8f, 1f));
+        }
+
+        static bool namesChecked;
+        /// <summary>Coroner, Extermination Crew, EverythingCanDie and the terminal all go by a monster's name, so a framework
+        /// monster sharing one with any other monster (the Thumper's own name is "Crawler") gets that monster's settings and
+        /// lines. Said once, as an error, when the first lobby loads.</summary>
+        internal static void CheckNames()
+        {
+            if (namesChecked) return;
+            namesChecked = true;
+            var others = Resources.FindObjectsOfTypeAll<EnemyType>().Where(e => e != null && !All.Any(t => t.EnemyType == e)).ToList();
+            foreach (var t in All.Where(t => t.EnemyType != null))
+            {
+                var clash = others.FirstOrDefault(e => Norm(e.enemyName) == t.Key);
+                if (clash != null) Plugin.Log.LogError($"{t.Name} has the same name as another monster ({clash.enemyName}, {clash.name}): other mods will mix them up. Give it another name.");
+            }
+        }
+
+        void RegisterSpawns()
+        {
+            var levels = new Dictionary<Levels.LevelTypes, int>();
+            var custom = new Dictionary<string, int>();
+            foreach (var part in Spawns.Value.Split(','))
+            {
+                var kv = part.Split('=');
+                if (kv.Length != 2 || !int.TryParse(kv[1].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int w) || w <= 0) continue;
+                string moon = kv[0].Trim();
+                if (Enum.TryParse(moon, true, out Levels.LevelTypes lt) || Enum.TryParse(moon + "Level", true, out lt)) levels[lt] = w;
+                else custom[moon] = w;
+            }
+            var spawn = Spec.Where == Where.Inside ? Enemies.SpawnType.Default : Spec.Where == Where.Daytime ? Enemies.SpawnType.Daytime : Enemies.SpawnType.Outside;
+            var info = ScriptableObject.CreateInstance<TerminalNode>();
+            info.name = "MonsterFramework_" + Key + "_Info";
+            info.creatureName = Spec.Name;
+            info.displayText = (Spec.Description ?? $"{Spec.Name}.\n\nNo more is known about it.") + "\n\n";
+            info.clearPreviousText = true; info.maxCharactersToType = 25;
+            var word = ScriptableObject.CreateInstance<TerminalKeyword>();
+            word.name = "MonsterFramework_" + Key + "_Keyword";
+            word.word = Spec.Name.ToLowerInvariant();
+            Enemies.RegisterEnemy(EnemyType, spawn, levels, custom, info, word);
+        }
+    }
+}

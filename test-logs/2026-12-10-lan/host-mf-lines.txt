@@ -1,0 +1,60 @@
+Test Stalker added (from Monster Framework): 4 health, 25 damage, spawns 
+Test Skulker added (from Monster Framework): 3 health, 10 damage, spawns 
+MF FACT test = on
+Monster Framework 0.1.0 loaded
+Scuttler: its head (Head) was at the back, so the model was turned around
+Scuttler added (from Scuttler): 3 health, 20 damage, spawns All = 15
+MF FACT moon = 41 Experimentation, lan host = True
+MF PASS both test monsters are registered with a prefab
+MF PASS Api.Monsters lists them
+MF PASS Test Stalker: no other monster has its name
+MF FACT Test Stalker on this moon: 
+MF PASS Test Stalker is in this moon's spawn list at most once (0)
+MF PASS Test Skulker: no other monster has its name
+MF FACT Test Skulker on this moon: 
+MF PASS Test Skulker is in this moon's spawn list at most once (0)
+MF PASS Scuttler: no other monster has its name
+MF FACT Scuttler on this moon: rarity 15, same type True
+MF PASS Scuttler is in this moon's spawn list at most once (1)
+MF PASS each monster gets its own settings section
+MF PASS the model is measured (size (0.70, 2.10, 0.80))
+MF PASS Coroner has the monster's death line (DeathMonsterFrameworkTestStalker)
+MF PASS Coroner shows the line's text (Was caught by the test stalker.)
+MF PASS a monster without a line gets the default one (Was killed by a Test Skulker.)
+MF PASS the hunter spawns
+MF PASS MonsterSpawned fired and the mechanic started (spawned 1, mechanic 1)
+MF PASS it has the health setting (4/4)
+MF FACT visual True, model True, motion True, animators 0, children 1
+MF PASS the model is in it and Motion moves it
+MF PASS no animator was left on the model
+MF PASS other mods can find it (FindObjectsOfType)
+MF PASS the model is shown (5 parts showing)
+MF PASS it sees the player and chases
+MF FACT picture = mf-1-chasing.png
+MF PASS it comes closer (4.1 m at the start)
+MF PASS it hits the player with its damage setting (hits 1, damage 25)
+MF PASS the model moves (lean/bob) while it runs
+MF PASS it waits its cooldown between hits (0 more in 0.5 s)
+MF PASS a deadly hit tells Coroner which monster (Was caught by the test stalker.)
+MF PASS Api.Damage takes exactly that much health (4 -> 3)
+MF PASS MonsterHurt fired and the mechanic heard it
+MF PASS Api.Heal stops at its most health (4/4)
+MF PASS a shovel hit (force 1) takes one health, and nothing else hurts it twice (4 -> 3)
+MF PASS enough damage kills it, MonsterKilled fired and the mechanic heard it
+MF PASS the model topples over (88°)
+MF FACT picture = mf-2-dead.png
+MF PASS Extermination Crew counts it
+MF PASS its drop tier comes from its power level (2) (2)
+MF PASS it leaves an Extermination Crew body (Test Stalker body)
+MF FACT picture = mf-3-body.png
+MF PASS EverythingCanDie Alternative leaves framework monsters alone
+MF PASS the skittish one spawns
+MF PASS a changed health setting counts for the next one, without a restart (6)
+MF PASS a spec's own drop tier is used (3)
+MF PASS the skittish one runs when hurt
+MF PASS and gets further away (5.7 m -> 7.1 m)
+MF FACT picture = mf-4-skittish-inside.png
+MF FACT lan: the skittish one waits for the joiner
+MF PASS the joiner's hits killed it on the host
+MF FACT lan: a hunter for the joiner to watch, True
+MF FACT done: passed 42, failed 0

@@ -1,0 +1,7 @@
+Game version: v81 (mods changed the lobby version number to 10031). BepInEx plugins loaded: 24.
+=== LethalLevelLoader (IAmBatby-LethalLevelLoader 1.7.13): 1 distinct error, 1 time
+[1] Could not match 'globalTimeSpeedMultiplier' field. in ILManipulator.WriteTo: 1 time, first seen starting up at 19:46:31
+    Why: most likely LethalLevelLoader: first mod code in the stack when it was logged
+=== No mod named: 1 distinct error, 1 time
+[2] NullReferenceException in IngamePlayerSettings.waitToLoadSettings (coroutine): 1 time, first seen starting up at 19:46:45
+    Why: no mod code in the stack (only the game, Unity or BepInEx)
