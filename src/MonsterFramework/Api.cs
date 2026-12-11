@@ -19,6 +19,11 @@ namespace MonsterFramework
         Ambusher,
         /// <summary>Roams and chases, but runs away for a while each time it's hurt.</summary>
         Skittish,
+        /// <summary>Leaves everyone alone: never chases a player it sees and never goes after prey. When something hurts it, it
+        /// goes after whoever did (a player: the framework's chase, retargeting to the latest attacker; anything else, such as
+        /// an explosion or a monster: up to its mechanic, see <see cref="MonsterMechanic.OnExplosion"/>). Which touches hurt
+        /// players is up to its mechanic too (<see cref="MonsterMechanic.OnHitPlayer"/>). Other monsters don't hunt it.</summary>
+        Neutral,
     }
 
     /// <summary>Everything a new monster needs. Fill it in, then call <see cref="Api.Register"/> from your plugin's Awake.
@@ -106,6 +111,10 @@ namespace MonsterFramework
         /// <summary>A message this monster's mechanic sent with <see cref="MonsterAI.SendToAll"/> (every computer, the sender
         /// too) or <see cref="MonsterAI.SendToServer"/> (the host only). Two numbers: what it means is up to the mechanic.</summary>
         public virtual void OnMessage(int code, int value) { }
+        /// <summary>An explosion hurt it (a landmine, an Old Bird's missile, an Easter egg …): the game's own blast code, on the
+        /// owner only, right after it took the blast's hits. Distance from the blast to its hit box's pivot, in metres. The game
+        /// doesn't say who caused the blast.</summary>
+        public virtual void OnExplosion(float distance) { }
     }
 
     /// <summary>Monster Framework's public API: register monsters, and the shared damage system (health, hurting, healing,
