@@ -248,8 +248,9 @@ namespace MonsterFramework
         /// drawn the way it was modelled. The framework plays no clips, and a model converted from glTF can keep its bones in
         /// an animation's pose (render check run 4, 2026-12-11: meshes torn into spikes up to 10 m long). Parents go first;
         /// a bone used by several meshes takes the first one's bind pose. Returns the turn (in the model's own space, snapped
-        /// to quarter turns) that gives its top bone back the facing the file left it in: a bind pose made in Blender is often
-        /// lying on its back (Z up), while the file's own pose stood it up (render check run 5). Identity when nothing moved.</summary>
+        /// to quarter turns) that points the skeleton (top bone to head) the way the file's own pose did: a bind pose made in
+        /// Blender is often lying on its back (Z up) while the file's pose stood it up (render check run 5; turning by the top
+        /// bone's own rotation instead tipped quadrupeds over in run 6). Identity when nothing moved.</summary>
         public static Quaternion ToBindPose(GameObject m)
         {
             var want = new Dictionary<Transform, Matrix4x4>();
@@ -265,8 +266,8 @@ namespace MonsterFramework
             // parents before children: sort by depth
             int Depth(Transform t) { int d = 0; while (t != null) { d++; t = t.parent; } return d; }
             var top = want.Keys.OrderBy(Depth).First();
-            var inv = Quaternion.Inverse(m.transform.rotation);
-            var before = inv * top.rotation;
+            var space = m.transform.worldToLocalMatrix;
+            var stored = want.Keys.ToDictionary(t => t, t => space.MultiplyPoint3x4(t.position));
             foreach (var kv in want.OrderBy(k => Depth(k.Key)))
             {
                 var t = kv.Key;
@@ -278,7 +279,13 @@ namespace MonsterFramework
                 var rot = Quaternion.LookRotation((Vector3)local.GetColumn(2) / sz, (Vector3)local.GetColumn(1) / sy);
                 t.localPosition = pos; t.localRotation = rot; t.localScale = new Vector3(sx, sy, sz);
             }
-            var turn = before * Quaternion.Inverse(inv * top.rotation);
+            // which way the skeleton runs (top bone to head, else to the bone farthest from it) in the file's pose and now
+            var head = Motion.FindHead(m.transform);
+            var refBone = head != null && stored.ContainsKey(head) ? head : stored.Keys.OrderByDescending(t => (stored[t] - stored[top]).sqrMagnitude).First();
+            var was = stored[refBone] - stored[top];
+            var now = space.MultiplyPoint3x4(refBone.position) - space.MultiplyPoint3x4(top.position);
+            if (refBone == top || was.sqrMagnitude < 1e-10f || now.sqrMagnitude < 1e-10f) return Quaternion.identity;
+            var turn = Quaternion.FromToRotation(now, was);
             Vector3 Snap(Vector3 v)
             {
                 var a = new Vector3(Mathf.Abs(v.x), Mathf.Abs(v.y), Mathf.Abs(v.z));
