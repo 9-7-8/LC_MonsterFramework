@@ -46,7 +46,7 @@ namespace ViroxDrone
             {
                 Name = "Virox Drone",
                 Model = bundle.LoadAsset<GameObject>("Monster"),
-                ModelScale = 1f,                       // set from the size the framework logs, so the drone is about 1 m across
+                ModelScale = 0.02f,                    // the model is about 50 units tall: 0.02 makes it about 1 m (Duet's design); check the size the framework logs
                 Health = 2,                            // [her choice] two shovel hits, like a hoarding bug or a snare flea
                 Damage = 10,                           // [her choice] a tenth of a player's health per sting
                 AttackCooldown = 1.2f,
