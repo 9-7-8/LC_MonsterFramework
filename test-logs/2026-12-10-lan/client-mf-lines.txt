@@ -1,0 +1,16 @@
+Test Stalker added (from Monster Framework): 4 health, 25 damage, spawns 
+Test Skulker added (from Monster Framework): 3 health, 10 damage, spawns 
+MF FACT test = on
+Monster Framework 0.1.0 loaded
+Scuttler: its head (Head) was at the back, so the model was turned around
+Scuttler added (from Scuttler): 3 health, 20 damage, spawns All = 15
+MF FACT lan joiner
+MF FACT joiner sees 0 framework monsters:  | enemies: 
+MF FACT joiner sees 1 framework monsters: Test Stalker type=Test Stalker dead=True same=False | enemies: Test Stalker(MonsterAI,True)
+MF PASS joiner: sees the host's skittish monster
+MF PASS joiner: its model is there and moving
+MF PASS joiner: knows its type
+MF FACT picture = mf-1-joiner-sees.png
+MF PASS joiner: its hits kill it, and it dies on the joiner too
+MF PASS joiner: the host's hunter moves on the joiner's screen
+MF FACT done: passed 5, failed 0

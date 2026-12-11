@@ -1,0 +1,383 @@
+using System;
+using System.Collections;
+using System.IO;
+using System.Linq;
+using BepInEx;
+using GameNetcodeStuff;
+using HarmonyLib;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace MonsterFramework
+{
+    /// <summary>Debug builds only (never in a release). Registers two stand-in monsters made of plain shapes (no natural spawns),
+    /// and with --mf-test, once the ship has landed (Modpack Builder's smoke test): spawning, the model, chasing, hitting a
+    /// player, the shared damage system and its events, fleeing, dying, the mechanic's calls, live settings, Coroner's line
+    /// and Extermination Crew's count, tier and body. LAN (--mb-lan-host / --mb-lan-join): the joiner sees the monster move,
+    /// hurts it, and sees it die. The player can't be hurt. Lines "MF FACT/PASS/FAIL"; pictures BepInEx/mf-N-*.png.</summary>
+    internal static class SelfTest
+    {
+        static string[] Args => Environment.GetCommandLineArgs();
+        static bool Has(string a) => Args.Contains(a);
+        static int passes, fails, pictures;
+        static bool guard;
+        internal static MonsterType Hunter, Skittish;
+        static int spawned, hurt, killed, hitPlayer, mechSpawn, mechHurt, mechDeath, lastHitDamage;
+
+        internal static void Start(GameObject host)
+        {
+            if (!Has("--mf-test")) return;
+            Hunter = Api.Register(Plugin.Instance, new MonsterSpec
+            {
+                Name = "Test Stalker", Model = StandIn(new Color(0.55f, 0.1f, 0.1f)), Health = 4, Damage = 25, Spawns = "",
+                Behaviour = HuntStyle.Hunter, Mechanic = typeof(TestMechanic), PowerLevel = 2f, DeathLine = "Was caught by the test stalker.",
+                Description = "A test monster.",
+            });
+            Skittish = Api.Register(Plugin.Instance, new MonsterSpec
+            {
+                Name = "Test Skulker", Model = StandIn(new Color(0.15f, 0.35f, 0.15f)), ModelScale = 0.7f, Health = 3, Damage = 10, Spawns = "",
+                Behaviour = HuntStyle.Skittish, DropTier = 3,
+            });
+            Api.MonsterSpawned += m => spawned++;
+            Api.MonsterHurt += (m, d, by) => hurt++;
+            Api.MonsterKilled += m => killed++;
+            Api.PlayerHit += (m, p, d) => { hitPlayer++; lastHitDamage = d; };
+            host.AddComponent<Runner>();
+            var h = new Harmony(Plugin.Guid + ".test");
+            h.Patch(AccessTools.Method(typeof(PlayerControllerB), nameof(PlayerControllerB.DamagePlayer)), prefix: new HarmonyMethod(typeof(SelfTest), nameof(NoHurt)) { priority = Priority.First });
+            h.Patch(AccessTools.Method(typeof(PlayerControllerB), nameof(PlayerControllerB.KillPlayer)), prefix: new HarmonyMethod(typeof(SelfTest), nameof(NoHurt)) { priority = Priority.First });
+            Fact("test = on");
+        }
+
+        class TestMechanic : MonsterMechanic
+        {
+            public override void OnSpawn() => mechSpawn++;
+            public override void OnHurt(int damage, PlayerControllerB by) => mechHurt++;
+            public override void OnDeath() => mechDeath++;
+        }
+
+        /// <summary>A stand-in "rigged" model: a body, two legs and a head bone, made of the game's plain shapes.</summary>
+        static GameObject StandIn(Color c)
+        {
+            var root = new GameObject("StandIn"); root.SetActive(false); Object.DontDestroyOnLoad(root);
+            var lit = Shader.Find("HDRP/Lit");
+            var mat = lit != null ? new Material(lit) : null;
+            if (mat != null) { mat.SetColor("_BaseColor", c); mat.color = c; }
+            GameObject Part(PrimitiveType t, string name, Transform parent, Vector3 pos, Vector3 scale)
+            {
+                var g = GameObject.CreatePrimitive(t); g.name = name;
+                g.transform.SetParent(parent, false); g.transform.localPosition = pos; g.transform.localScale = scale;
+                if (mat != null) g.GetComponent<Renderer>().sharedMaterial = mat;
+                return g;
+            }
+            var hips = new GameObject("Hips").transform; hips.SetParent(root.transform, false); hips.localPosition = new Vector3(0f, 0.8f, 0f);
+            Part(PrimitiveType.Capsule, "Body", hips, new Vector3(0f, 0.35f, 0f), new Vector3(0.7f, 0.55f, 0.7f));
+            Part(PrimitiveType.Cube, "LegL", hips, new Vector3(-0.2f, -0.4f, 0f), new Vector3(0.18f, 0.8f, 0.18f));
+            Part(PrimitiveType.Cube, "LegR", hips, new Vector3(0.2f, -0.4f, 0f), new Vector3(0.18f, 0.8f, 0.18f));
+            var head = new GameObject("Head").transform; head.SetParent(hips, false); head.localPosition = new Vector3(0f, 0.95f, 0f);
+            Part(PrimitiveType.Sphere, "Skull", head, new Vector3(0f, 0.15f, 0.05f), new Vector3(0.45f, 0.4f, 0.5f));
+            Part(PrimitiveType.Cube, "Snout", head, new Vector3(0f, 0.1f, 0.3f), new Vector3(0.2f, 0.15f, 0.3f));
+            return root;
+        }
+
+        static bool NoHurt() => !guard;
+        static void Fact(string s) => Plugin.Log.LogInfo("MF FACT " + s);
+        static void Check(bool ok, string name, string detail = "")
+        {
+            if (ok) passes++; else fails++;
+            Plugin.Log.LogInfo($"MF {(ok ? "PASS" : "FAIL")} {name}{(detail != "" ? " (" + detail + ")" : "")}");
+            File.WriteAllText(Path.Combine(Paths.BepInExRootPath, "mf-selftest.txt"), $"passed {passes}\nfailed {fails}\n");
+        }
+
+        class Runner : MonoBehaviour
+        {
+            bool started;
+            static PlayerControllerB Me => StartOfRound.Instance.localPlayerController;
+
+            void Update()
+            {
+                var sor = StartOfRound.Instance;
+                if (started || sor == null || sor.localPlayerController == null || !sor.shipHasLanded || RoundManager.Instance == null || !RoundManager.Instance.dungeonCompletedGenerating) return;
+                started = true; guard = true;
+                StartCoroutine(Has("--mb-lan-join") ? Joiner() : Moon(Has("--mb-lan-host")));
+            }
+
+            IEnumerator Picture(string name)
+            {
+                yield return new WaitForEndOfFrame();
+                var path = Path.Combine(Paths.BepInExRootPath, $"mf-{++pictures}-{name}.png");
+                ScreenCapture.CaptureScreenshot(path);
+                Fact("picture = " + Path.GetFileName(path));
+                yield return new WaitForSeconds(0.3f);
+            }
+
+            static IEnumerator Until(Func<bool> f, float secs) { for (float end = Time.time + secs; Time.time < end && !f();) yield return null; }
+
+            static MonsterAI Spawn(MonsterType t, float ahead)
+            {
+                var at = Me.transform.position + Me.transform.forward * ahead;
+                if (UnityEngine.AI.NavMesh.SamplePosition(at, out var hit, 6f, UnityEngine.AI.NavMesh.AllAreas)) at = hit.position;
+                var r = RoundManager.Instance.SpawnEnemyGameObject(at, 0f, -1, t.EnemyType);
+                return r.TryGet(out var no) ? no.GetComponent<MonsterAI>() : null;
+            }
+
+            static void GoInside(int skip)
+            {
+                var entrance = RoundManager.FindMainEntrancePosition(true, false);
+                var node = RoundManager.Instance.insideAINodes.Where(n => n != null).OrderBy(n => Vector3.Distance(n.transform.position, entrance)).Skip(skip).FirstOrDefault();
+                if (node == null) { Fact("no inside node to stand on"); return; }
+                Me.TeleportPlayer(node.transform.position); Me.isInsideFactory = true;
+            }
+
+            /// <summary>Stands about 3 m from a spot, on the side it's open towards, with the helmet light on, and looks at it.</summary>
+            static IEnumerator LookFrom(Vector3 spot, float up)
+            {
+                Vector3 best = spot + Vector3.back * 3f; float bestScore = -1f;
+                for (int i = 0; i < 12; i++)
+                {
+                    var want = spot + Quaternion.Euler(0f, i * 30f, 0f) * Vector3.forward * 3f;
+                    if (!UnityEngine.AI.NavMesh.SamplePosition(want, out var nh, 1f, UnityEngine.AI.NavMesh.AllAreas)) continue;
+                    if (Physics.Linecast(nh.position + Vector3.up * 1.6f, spot + Vector3.up * up, StartOfRound.Instance.collidersAndRoomMaskAndDefault)) continue;
+                    float score = Vector3.Distance(nh.position, spot);
+                    if (score > bestScore) { bestScore = score; best = nh.position; }
+                }
+                Me.TeleportPlayer(best);
+                Lamp();
+                yield return new WaitForSeconds(0.4f);
+                Face(spot + Vector3.up * up);
+                yield return new WaitForSeconds(0.2f);
+            }
+
+            static GameObject lamp;
+            /// <summary>A copy of the helmet light on the camera, for pictures (switching the real one on without a
+            /// flashlight makes the game's LateUpdate throw every frame).</summary>
+            static void Lamp()
+            {
+                if (lamp != null || Me.helmetLight == null) return;
+                lamp = Object.Instantiate(Me.helmetLight.gameObject, Me.gameplayCamera.transform, false);
+                lamp.name = "MF test lamp";
+                lamp.transform.localPosition = Vector3.zero; lamp.transform.localRotation = Quaternion.identity;
+                lamp.SetActive(true); lamp.GetComponent<Light>().enabled = true;
+            }
+
+            static void Face(Vector3 at)
+            {
+                var to = at - Me.gameplayCamera.transform.position;
+                Me.transform.rotation = Quaternion.LookRotation(new Vector3(to.x, 0f, to.z));
+                Me.gameplayCamera.transform.localRotation = Quaternion.Euler(Mathf.Atan2(-to.y, new Vector2(to.x, to.z).magnitude) * Mathf.Rad2Deg, 0f, 0f);
+            }
+
+            IEnumerator Moon(bool lan)
+            {
+                Fact($"moon = {StartOfRound.Instance.currentLevel.PlanetName}, lan host = {lan}");
+                yield return new WaitForSeconds(3f);
+                // ---- registration ----
+                Check(Hunter?.EnemyType != null && Hunter.Prefab != null && Skittish?.Prefab != null, "both test monsters are registered with a prefab");
+                Check(Api.Monsters.Count >= 2 && Api.Monsters.Contains(Hunter), "Api.Monsters lists them");
+                var lvl = StartOfRound.Instance.currentLevel;
+                foreach (var t in Api.Monsters.Where(t => t.EnemyType != null))
+                {
+                    var entries = lvl.Enemies.Concat(lvl.OutsideEnemies).Concat(lvl.DaytimeEnemies).Where(e => e?.enemyType == t.EnemyType).ToList();
+                    Check(!Resources.FindObjectsOfTypeAll<EnemyType>().Any(e => e != t.EnemyType && MonsterType.Norm(e.enemyName) == t.Key), $"{t.Name}: no other monster has its name");
+                    Fact($"{t.Name} on this moon: " + string.Join(", ", entries.Select(e => $"rarity {e.rarity}, same type {e.enemyType == t.EnemyType}")));
+                    Check(entries.Count <= 1, $"{t.Name} is in this moon's spawn list at most once", entries.Count.ToString());
+                }
+                var cfg = Plugin.Instance.Config;
+                Check(cfg.Keys.Any(k => k.Section == "Monster - Test Stalker" && k.Key == "Health"), "each monster gets its own settings section");
+                Check(Hunter.Size.y > 1.2f && Hunter.Size.y < 2.5f, "the model is measured", $"size {Hunter.Size}");
+                Check(Hooks.CoronerHas(Hunter), "Coroner has the monster's death line", Hooks.CoronerKey(Hunter));
+                Check(Hooks.CoronerLineNow(Hunter) == "Was caught by the test stalker.", "Coroner shows the line's text", Hooks.CoronerLineNow(Hunter) ?? "null");
+                Check(Hooks.CoronerLineNow(Skittish) == "Was killed by a Test Skulker.", "a monster without a line gets the default one", Hooks.CoronerLineNow(Skittish) ?? "null");
+
+                // ---- spawning, the model, chasing ----
+                // both live inside (outside, Modpack Harmonizer holds monsters a mod brings out before 11:00): go in first
+                GoInside(4);
+                yield return new WaitForSeconds(1.5f);
+                var m = Spawn(Hunter, 12f);
+                Check(m != null, "the hunter spawns");
+                if (m == null) yield break;
+                yield return new WaitForSeconds(1.5f);
+                Check(spawned >= 1 && mechSpawn >= 1, "MonsterSpawned fired and the mechanic started", $"spawned {spawned}, mechanic {mechSpawn}");
+                Check(m.MaxHealth == 4 && m.enemyHP == 4, "it has the health setting", $"{m.enemyHP}/{m.MaxHealth}");
+                Transform vis = null, model = null; Motion mo = null; int anims = -1;
+                try { vis = m.transform.Find("Visual"); model = vis != null ? vis.Find("Model") : null; mo = m.GetComponent<Motion>(); anims = m.GetComponentsInChildren<Animator>(true).Length; }
+                catch (Exception x) { Fact("looking at the model: " + x); }
+                Fact($"visual {vis != null}, model {model != null}, motion {mo != null}, animators {anims}, children {(vis != null ? vis.childCount : -1)}");
+                Check(model != null && mo != null, "the model is in it and Motion moves it");
+                Check(anims == 0, "no animator was left on the model");
+                Check(Object.FindObjectsOfType<EnemyAI>().Contains(m), "other mods can find it (FindObjectsOfType)");
+                Check(model != null && model.gameObject.activeInHierarchy && model.GetComponentsInChildren<Renderer>().Count(r => r.enabled) >= 5, "the model is shown", model != null ? $"{model.GetComponentsInChildren<Renderer>().Length} parts showing" : "none");
+                // stand 4.5 m from it, in the open where possible
+                for (int i = 0; i < 8; i++)
+                {
+                    var dir = Quaternion.Euler(0f, i * 45f, 0f) * m.transform.forward;
+                    var want = m.transform.position + dir * 4.5f;
+                    if (UnityEngine.AI.NavMesh.SamplePosition(want, out var nh, 1.5f, UnityEngine.AI.NavMesh.AllAreas) && !Physics.Linecast(m.eye.position, nh.position + Vector3.up * 1.5f, StartOfRound.Instance.collidersAndRoomMaskAndDefault))
+                    { Me.TeleportPlayer(nh.position); break; }
+                }
+                yield return new WaitForSeconds(0.5f);
+                Face(m.transform.position + Vector3.up);
+                float startDist = Vector3.Distance(m.transform.position, Me.transform.position);
+                yield return Until(() => m.currentBehaviourStateIndex == MonsterAI.Chase, 8f);
+                Check(m.currentBehaviourStateIndex == MonsterAI.Chase, "it sees the player and chases");
+                Lamp();
+                Face(m.transform.position + Vector3.up);
+                yield return Picture("chasing");
+                var visual = m.transform.Find("Visual");
+                var restRot = visual.localRotation;
+                yield return Until(() => hitPlayer > 0, 10f);
+                Check(Vector3.Distance(m.transform.position, Me.transform.position) < startDist, "it comes closer", $"{startDist:0.0} m at the start");
+                Check(hitPlayer > 0 && lastHitDamage == 25, "it hits the player with its damage setting", $"hits {hitPlayer}, damage {lastHitDamage}");
+                Check(Quaternion.Angle(restRot, Quaternion.identity) > 0.5f || visual.localPosition.sqrMagnitude > 0.0001f, "the model moves (lean/bob) while it runs");
+                int hits = hitPlayer;
+                yield return new WaitForSeconds(0.5f);
+                Check(hitPlayer - hits <= 1, "it waits its cooldown between hits", $"{hitPlayer - hits} more in 0.5 s");
+
+                // ---- Coroner on a deadly hit ----
+                Hooks.BeforePlayerHit(m, Me, 1000);
+                Check(Hooks.CoronerTextFor(Me) == "Was caught by the test stalker.", "a deadly hit tells Coroner which monster", Hooks.CoronerTextFor(Me) ?? "null");
+                Hooks.CoronerClear(Me);
+
+                // ---- damage ----
+                int h0 = m.enemyHP, hurt0 = hurt;
+                Api.Damage(m, 1, Me);
+                yield return new WaitForSeconds(0.5f);
+                Check(m.enemyHP == h0 - 1, "Api.Damage takes exactly that much health", $"{h0} -> {m.enemyHP}");
+                Check(hurt > hurt0 && mechHurt > 0, "MonsterHurt fired and the mechanic heard it");
+                Api.Heal(m, 5);
+                Check(m.enemyHP == m.MaxHealth, "Api.Heal stops at its most health", $"{m.enemyHP}/{m.MaxHealth}");
+                h0 = m.enemyHP;
+                m.HitEnemyOnLocalClient(1, Me.transform.forward, Me, true, -1);
+                yield return new WaitForSeconds(0.5f);
+                Check(m.enemyHP == h0 - 1, "a shovel hit (force 1) takes one health, and nothing else hurts it twice", $"{h0} -> {m.enemyHP}");
+
+                // ---- death ----
+                int k0 = killed;
+                Api.Damage(m, 10, Me);
+                yield return Until(() => m.isEnemyDead, 3f);
+                Check(m.isEnemyDead && killed > k0 && mechDeath > 0, "enough damage kills it, MonsterKilled fired and the mechanic heard it");
+                yield return new WaitForSeconds(1.2f);
+                Check(Quaternion.Angle(visual.localRotation, Quaternion.identity) > 60f, "the model topples over", $"{Quaternion.Angle(visual.localRotation, Quaternion.identity):0}°");
+                yield return LookFrom(m.transform.position, 0.4f);
+                yield return Picture("dead");
+                if (Hooks.HunterPresent)
+                {
+                    Check(Hooks.HunterCounts(m), "Extermination Crew counts it");
+                    Check(Hooks.HunterTier(m) == 2, "its drop tier comes from its power level (2)", Hooks.HunterTier(m).ToString());
+                    GrabbableObject body = null;
+                    var bodyAt = m.transform.position;
+                    yield return Until(() => (body = Object.FindObjectsOfType<GrabbableObject>().FirstOrDefault(g => g.itemProperties.itemName.Contains("Test Stalker") && Vector3.Distance(g.transform.position, bodyAt) < 6f)) != null, 9f);
+                    Check(body != null, "it leaves an Extermination Crew body", body?.itemProperties.itemName ?? "none");
+                    if (body != null) { yield return LookFrom(body.transform.position, 0.2f); yield return Picture("body"); }
+                }
+                else Fact("Extermination Crew isn't installed: its checks were skipped");
+
+                // ---- skittish, settings ----
+                Check(!Hooks.EcdaHandles(m), "EverythingCanDie Alternative leaves framework monsters alone");
+                // the skittish one lives inside: go in first
+                GoInside(8);
+                yield return new WaitForSeconds(1.5f);
+                var cfgHealth = Skittish.Health; int was = cfgHealth.Value; cfgHealth.Value = 6;
+                var s = Spawn(Skittish, 6f);
+                Check(s != null, "the skittish one spawns");
+                if (s != null)
+                {
+                    yield return new WaitForSeconds(1.5f);
+                    Check(s.MaxHealth == 6, "a changed health setting counts for the next one, without a restart", s.MaxHealth.ToString());
+                    Check(Hooks.HunterPresent ? Hooks.HunterTier(s) == 3 : true, "a spec's own drop tier is used (3)");
+                    Api.Damage(s, 1, Me);
+                    yield return Until(() => s.currentBehaviourStateIndex == MonsterAI.Flee, 3f);
+                    Check(s.currentBehaviourStateIndex == MonsterAI.Flee, "the skittish one runs when hurt");
+                    float d0 = Vector3.Distance(s.transform.position, Me.transform.position);
+                    yield return new WaitForSeconds(2.5f);
+                    Check(Vector3.Distance(s.transform.position, Me.transform.position) > d0, "and gets further away", $"{d0:0.0} m -> {Vector3.Distance(s.transform.position, Me.transform.position):0.0} m");
+                    yield return LookFrom(s.transform.position, 0.8f);
+                    yield return Picture("skittish-inside");
+                    if (lan) { Fact("lan: the skittish one waits for the joiner"); yield return Until(() => s.isEnemyDead, 90f); Check(s.isEnemyDead, "the joiner's hits killed it on the host"); }
+                    else s.KillEnemyOnOwnerClient();
+                }
+                cfgHealth.Value = was;
+
+                // ---- every other monster mod's monster (real models) ----
+                if (!lan)
+                    foreach (var t in Api.Monsters.Where(t => t != Hunter && t != Skittish && t.Prefab != null).ToList())
+                    {
+                        GoInside(6);
+                        yield return new WaitForSeconds(1.5f);
+                        var x = Spawn(t, 7f);
+                        Check(x != null, $"{t.Name}: spawns");
+                        if (x == null) continue;
+                        yield return new WaitForSeconds(1f);
+                        var xm = x.transform.Find("Visual/Model");
+                        var rs = xm != null ? xm.GetComponentsInChildren<Renderer>() : new Renderer[0];
+                        Check(xm != null && xm.gameObject.activeInHierarchy && rs.Any(r => r.enabled), $"{t.Name}: its model is shown", $"{rs.Length} renderers, {rs.OfType<SkinnedMeshRenderer>().Count()} skinned, size {t.Size}");
+                        Check(t.Size.y > 0.2f && t.Size.y < 8f, $"{t.Name}: a sensible size", t.Size.ToString());
+                        Check(rs.All(r => r.sharedMaterials.All(mm => mm == null || mm.shader == Shader.Find("HDRP/Lit"))), $"{t.Name}: its materials use the game's HDRP/Lit");
+                        var hb = x.GetComponent<Motion>()?.Head;
+                        if (hb != null) Check(x.transform.InverseTransformPoint(hb.position).z > 0.05f, $"{t.Name}: its head ({hb.name}) is at the front", $"{x.transform.InverseTransformPoint(hb.position).z:0.00} m");
+                        else Fact($"{t.Name}: no head bone found (head, skull or neck)");
+                        Check(x.MaxHealth == t.Health.Value && x.Mechanic != null == (t.Spec.Mechanic != null), $"{t.Name}: health and mechanic", $"{x.MaxHealth}, mechanic {x.Mechanic?.GetType().Name ?? "none"}");
+                        Check(!Hooks.EcdaHandles(x) && (!Hooks.HunterPresent || Hooks.HunterCounts(x)), $"{t.Name}: hooked up (EverythingCanDie leaves it alone, Extermination Crew counts it)");
+                        x.stunNormalizedTimer = 4f;   // holds still for its portrait
+                        yield return LookFrom(x.transform.position, t.Size.y * 0.5f);
+                        yield return Picture(MonsterType.Norm(t.Name) + "-alive");
+                        x.stunNormalizedTimer = -1f;
+                        var p0 = x.transform.position;
+                        yield return new WaitForSeconds(3f);
+                        Check(Vector3.Distance(p0, x.transform.position) > 0.5f || hitPlayer > 0, $"{t.Name}: moves", $"{Vector3.Distance(p0, x.transform.position):0.0} m in 3 s");
+                        Api.Damage(x, 1000, Me);
+                        yield return Until(() => x.isEnemyDead, 3f);
+                        Check(x.isEnemyDead, $"{t.Name}: dies");
+                        yield return new WaitForSeconds(1.2f);
+                        yield return LookFrom(x.transform.position, 0.3f);
+                        yield return Picture(MonsterType.Norm(t.Name) + "-dead");
+                        if (Hooks.HunterPresent)
+                        {
+                            GrabbableObject body = null; var at = x.transform.position;
+                            yield return Until(() => (body = Object.FindObjectsOfType<GrabbableObject>().FirstOrDefault(g => g.itemProperties.itemName.Contains(t.Name) && Vector3.Distance(g.transform.position, at) < 6f)) != null, 9f);
+                            Check(body != null, $"{t.Name}: leaves a body", body?.itemProperties.itemName ?? "none");
+                            if (body != null) { yield return LookFrom(body.transform.position, 0.2f); yield return Picture(MonsterType.Norm(t.Name) + "-body"); }
+                        }
+                    }
+                if (lan) { var h2 = Spawn(Hunter, 9f); Fact("lan: a hunter for the joiner to watch, " + (h2 != null)); yield return new WaitForSeconds(20f); }
+                Fact($"done: passed {passes}, failed {fails}");
+            }
+
+            /// <summary>The joiner: sees the host's monsters, their models moving, and hurts one to death.</summary>
+            IEnumerator Joiner()
+            {
+                Fact("lan joiner");
+                MonsterAI s = null;
+                for (float end = Time.time + 120f, say = 0f; Time.time < end; )
+                {
+                    var all = Object.FindObjectsOfType<MonsterAI>();
+                    s = all.FirstOrDefault(x => x.Type == Skittish && !x.isEnemyDead);
+                    if (s != null) break;
+                    if (Time.time > say) { say = Time.time + 10f; Fact($"joiner sees {all.Length} framework monsters: " + string.Join(", ", all.Select(x => $"{x.enemyType?.enemyName} type={x.Type?.Name ?? "null"} dead={x.isEnemyDead} same={(x.enemyType == Skittish.EnemyType)}")) + " | enemies: " + string.Join(", ", RoundManager.Instance.SpawnedEnemies.Where(e => e != null).Select(e => $"{e.enemyType?.enemyName}({e.GetType().Name},{e.gameObject.activeInHierarchy})"))); }
+                    yield return null;
+                }
+                Check(s != null, "joiner: sees the host's skittish monster");
+                if (s == null) yield break;
+                Check(s.transform.Find("Visual/Model") != null && s.GetComponent<Motion>() != null, "joiner: its model is there and moving");
+                Check(s.Type != null && s.Type.Name == "Test Skulker", "joiner: knows its type");
+                yield return new WaitForSeconds(2f);
+                Me.TeleportPlayer(s.transform.position - s.transform.forward * 2f);
+                yield return new WaitForSeconds(0.5f);
+                Face(s.transform.position + Vector3.up * 0.5f);
+                yield return Picture("joiner-sees");
+                int k0 = killed;
+                for (int i = 0; i < 12 && !s.isEnemyDead; i++) { s.HitEnemyOnLocalClient(1, Me.transform.forward, Me, true, -1); yield return new WaitForSeconds(0.6f); }
+                yield return Until(() => s.isEnemyDead, 5f);
+                Check(s.isEnemyDead && killed > k0, "joiner: its hits kill it, and it dies on the joiner too");
+                MonsterAI h = null;
+                yield return Until(() => (h = Object.FindObjectsOfType<MonsterAI>().FirstOrDefault(x => x.Type == Hunter && !x.isEnemyDead)) != null, 40f);
+                if (h != null)
+                {
+                    var p0 = h.transform.position; yield return new WaitForSeconds(3f);
+                    Check(Vector3.Distance(p0, h.transform.position) > 0.3f || hitPlayer > 0, "joiner: the host's hunter moves on the joiner's screen");
+                }
+                Fact($"done: passed {passes}, failed {fails}");
+            }
+        }
+    }
+}
