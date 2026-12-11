@@ -79,5 +79,17 @@ pts = [o.matrix_world @ Vector(c) for o in meshes for c in o.bound_box]
 if pts:
     lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
     hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
-    out.append(f"size (Blender x, y, z in m): {tuple(round(x, 2) for x in (hi - lo))}, from {tuple(round(x, 2) for x in lo)} to {tuple(round(x, 2) for x in hi)}")
+    size = hi - lo
+    out.append(f"size (Blender x, y, z in m): {tuple(round(x, 2) for x in size)}, from {tuple(round(x, 2) for x in lo)} to {tuple(round(x, 2) for x in hi)}")
+    long_i = max(range(3), key=lambda i: size[i])
+    out.append(f"long axis: {'xyz'[long_i]} (Blender; Unity swaps y and z)")
+    # which way the head points: the head bone's side of the middle along the long axis
+    for a in arms:
+        hb = next((b for h in ("head", "skull", "neck") for b in a.data.bones if h in b.name.lower() and len(b.children) <= 4), None)
+        if hb:
+            hp = a.matrix_world @ hb.head_local
+            mid = (lo + hi) / 2
+            off = hp[long_i] - mid[long_i]
+            out.append(f"head bone {hb.name} at {tuple(round(x, 2) for x in hp)}: {'+' if off > 0 else '-'}{'xyz'[long_i]} side of the middle "
+                       f"({round(off / size[long_i] * 100)}% of the length); Blender's front is -y")
 print("\n".join("INSPECT " + l for l in out))
