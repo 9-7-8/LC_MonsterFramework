@@ -24,6 +24,10 @@ namespace MonsterFramework
         /// an explosion or a monster: up to its mechanic, see <see cref="MonsterMechanic.OnExplosion"/>). Which touches hurt
         /// players is up to its mechanic too (<see cref="MonsterMechanic.OnHitPlayer"/>). Other monsters don't hunt it.</summary>
         Neutral,
+        /// <summary>The framework makes no decisions for it: no roaming, chasing or fleeing, and it doesn't go after prey. Its
+        /// mechanic decides everything in <see cref="MonsterMechanic.OnOwnerInterval"/> (for a flier, through
+        /// <see cref="Flight"/>). Hits, health, sounds, contact damage and the model's motion still come from the framework.</summary>
+        Custom,
     }
 
     /// <summary>Everything a new monster needs. Fill it in, then call <see cref="Api.Register"/> from your plugin's Awake.
@@ -85,8 +89,21 @@ namespace MonsterFramework
         /// <summary>Other monsters hunt it the way they hunt players: they go for it when they see it, and each touch costs it
         /// a hit (see <see cref="PreyHitEvery"/>). It never hunts other prey. Which monsters hunt is a framework setting.</summary>
         public bool Prey = false;
-        /// <summary>Prey only: while a hunting monster touches it, it loses one hit this often, in seconds.</summary>
+        /// <summary>Prey only: while a hunting monster touches it, it loses one hit this often, in seconds. 0 = touching costs
+        /// it nothing: its mechanic decides what a touch does (<see cref="MonsterMechanic.OnTouchedByHunter"/>).</summary>
         public float PreyHitEvery = 1f;
+        /// <summary>Prey only: which monsters hunt it, by class name (ForestGiantAI) or a framework monster's name, separated
+        /// by commas. Empty = the framework's Hunters setting (most monsters that walk to what they chase).</summary>
+        public string HuntedBy = "";
+        /// <summary>It flies: no navigation mesh, no walking. Every computer moves it through the air with
+        /// <see cref="Flight"/>, where its mechanic tells it to go (use <see cref="HuntStyle.Custom"/>). It falls to the
+        /// ground when it dies. Speed is its cruising speed and ChaseSpeed its fastest.</summary>
+        public bool Flies = false;
+        /// <summary>Fliers: the least room it keeps between itself and the ground or anything below it, in metres (its
+        /// mechanic can change it on the fly through <see cref="Flight.Clearance"/>).</summary>
+        public float FlightClearance = 3f;
+        /// <summary>Fliers: how fast it turns, in degrees a second.</summary>
+        public float TurnRate = 120f;
     }
 
     /// <summary>A monster's own mechanic. One is made for each monster in the game, on every computer; override what it needs.
@@ -115,6 +132,9 @@ namespace MonsterFramework
         /// owner only, right after it took the blast's hits. Distance from the blast to its hit box's pivot, in metres. The game
         /// doesn't say who caused the blast.</summary>
         public virtual void OnExplosion(float distance) { }
+        /// <summary>Prey with <see cref="MonsterSpec.PreyHitEvery"/> 0, on the owner: a monster that hunts it is touching it
+        /// (at most five times a second).</summary>
+        public virtual void OnTouchedByHunter(EnemyAI hunter) { }
     }
 
     /// <summary>Monster Framework's public API: register monsters, and the shared damage system (health, hurting, healing,
@@ -147,6 +167,50 @@ namespace MonsterFramework
 
         /// <summary>Is this a framework monster that other monsters hunt (<see cref="MonsterSpec.Prey"/>)?</summary>
         public static bool IsPrey(EnemyAI e) => e is MonsterAI m && m.Type != null && m.Type.Spec.Prey;
+
+        /// <summary>The live monsters (the game's, other mods', the framework's) within range of a point, nearest first, that
+        /// pass the filter. Reads the game's own list of spawned monsters; dead ones are left out.</summary>
+        public static List<EnemyAI> MonstersNear(Vector3 at, float range, Func<EnemyAI, bool> filter = null)
+        {
+            var list = new List<EnemyAI>();
+            var all = RoundManager.Instance != null ? RoundManager.Instance.SpawnedEnemies : null;
+            if (all == null) return list;
+            foreach (var e in all)
+            {
+                if (e == null || e.isEnemyDead || !e.gameObject.activeInHierarchy) continue;
+                if (Vector3.Distance(at, e.transform.position) > range) continue;
+                if (filter != null && !filter(e)) continue;
+                list.Add(e);
+            }
+            list.Sort((a, b) => Vector3.Distance(at, a.transform.position).CompareTo(Vector3.Distance(at, b.transform.position)));
+            return list;
+        }
+
+        /// <summary>The name a monster goes by in the framework's lists: a framework monster's own name, else its class name
+        /// (BaboonBirdAI, MouthDogAI, ForestGiantAI …).</summary>
+        public static string KindOf(EnemyAI e) => e is MonsterAI m && m.Type != null ? m.Type.Name : e != null ? e.GetType().Name : "";
+
+        /// <summary>Is this monster one of a comma-separated list of kinds (see <see cref="KindOf"/>; case and spaces don't matter)?</summary>
+        public static bool IsKind(EnemyAI e, string kinds)
+        {
+            if (e == null || string.IsNullOrWhiteSpace(kinds)) return false;
+            string k = MonsterType.Norm(KindOf(e)), c = MonsterType.Norm(e.GetType().Name);
+            foreach (var part in kinds.Split(','))
+            {
+                string n = MonsterType.Norm(part);
+                if (n.Length > 0 && (n == k || n == c)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Hurt any monster (any computer; everyone sees it): framework monsters through the shared damage system,
+        /// others the game's own way (their own HitEnemy decides what a hit does; monsters that can't die only flinch).</summary>
+        public static void HurtMonster(EnemyAI monster, int amount, Vector3 hitDirection = default, PlayerControllerB by = null)
+        {
+            if (monster == null || amount <= 0 || monster.isEnemyDead) return;
+            if (monster is MonsterAI) { Damage(monster, amount, by); return; }
+            monster.HitEnemyOnLocalClient(amount, hitDirection, by, true, -1);
+        }
 
         /// <summary>Health left (hits) and the most it can have.</summary>
         public static int HealthOf(EnemyAI monster) => monster != null ? monster.enemyHP : 0;

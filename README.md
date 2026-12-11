@@ -60,7 +60,9 @@ turns it around by itself; `ModelTurn` turns it by hand.
 | `SoundVolume`, `SoundRange` | 1, 30 m | Loudness (also a live setting, 0 to 2) and how far away it's heard. |
 | `IdleEvery`, `IdleEveryMax` | 8, 16 s | An idle sound every this many seconds (random in between). |
 | `SoundsAttractMonsters` | false | Its sounds are noises the game's hearing monsters (Eyeless dogs) react to. |
-| `Prey`, `PreyHitEvery` | false, 1 s | Other monsters hunt it the way they hunt players; a hunting monster touching it takes one hit off it per this many seconds. |
+| `Prey`, `PreyHitEvery` | false, 1 s | Other monsters hunt it the way they hunt players; a hunting monster touching it takes one hit off it per this many seconds (0: nothing, its mechanic's `OnTouchedByHunter` decides). |
+| `HuntedBy` | "" | Prey only: just these monsters hunt it (class names like `ForestGiantAI`, or framework monster names, separated by commas). Empty: the `Hunters` setting. |
+| `Flies`, `FlightClearance`, `TurnRate` | false, 3 m, 120°/s | A flier: no navigation mesh; `Flight` moves it through the air where its mechanic says (use `Behaviour = Custom`). It falls to the ground when it dies. |
 
 ### A mechanic
 
@@ -76,7 +78,19 @@ One mechanic is made for each monster on every computer. `OnSpawn`, `OnUpdate` (
 `OnHitPlayer(player, ref damage)` (the hit player's computer; return false to cancel), `OnHurt`, `OnDeath`,
 `OnMessage(code, value)`: two numbers a mechanic sends with `Monster.SendToAll(code, value)` (every computer, the sender too)
 or `Monster.SendToServer(code, value)` (the host only), `OnExplosion(distance)` (the owner, after a blast's hits; the game
-doesn't say who caused it).
+doesn't say who caused it), and `OnTouchedByHunter(enemy)` (prey with `PreyHitEvery` 0).
+
+`Behaviour = HuntStyle.Custom` turns the framework's own roaming, chasing and fleeing off: `OnOwnerInterval` decides
+everything (its return value doesn't matter). Hits, health, sounds, contact damage on players (cancel it in `OnHitPlayer`)
+and the model's motion still work.
+
+### Fliers
+
+`Flies = true` (with `Behaviour = Custom`): the monster's navigation agent stays off and `Monster.Flight` moves it. On the
+owner, `Flight.FlyTo(point, speed)`, `Hover()`, `Clearance` (the least room under it; lower it to dive at something on the
+ground), `Altitude`, `Velocity`; `Flight.GroundBelow(point)`; `Place(point)` (call on every computer, from a message, to move
+it at once). It climbs over what's ahead, keeps above the ground, sinks slowly while stunned, and falls when it dies. The
+model pitches and banks with its flight (`Motion`); `Motion.LookAt` points the head at a mechanic's own target.
 
 ### Sounds
 
@@ -104,7 +118,13 @@ too; attack and hurt on its effects source, the rest on its voice.
 sight; of the game's monsters, those listed in the `Prey` › `Hunters` setting do (by class name; default: Thumper, Bracken,
 Bunker spider, Nutcracker, Masked, Butler, Hygrodere, Coil-head, Baboon hawk, Kidnapper fox, Maneater, Forest keeper; not the
 Eyeless dogs, which hunt by sound). Each hunter steers toward the nearest prey it can see within `SightRange` (20 m),
-unless it's following a player who is closer. Touching prey takes a hit off it every `PreyHitEvery` seconds.
+unless it's following a player who is closer. Touching prey takes a hit off it every `PreyHitEvery` seconds. A prey's own
+`HuntedBy` list narrows that to the monsters it names (game monsters it names are steered for it even when they aren't in
+`Hunters`). A flying prey is hunted from the ground under it.
+
+A framework monster can hunt the game's monsters too, from its mechanic: `Api.MonstersNear(point, range, filter)`,
+`Api.KindOf(enemy)` / `Api.IsKind(enemy, "BaboonBirdAI, DoublewingAI")`, and `Api.HurtMonster(enemy, amount)` (the game's
+own hit for its monsters, the shared damage system for framework ones).
 
 ## Public API (`MonsterFramework.Api`)
 
@@ -116,6 +136,7 @@ Hard-depend on `nine78.monsterframework`. Best-effort stability: documented, may
 - Events: `MonsterSpawned`, `MonsterHurt(monster, damage, by)`, `MonsterKilled`, `PlayerHit(monster, player, damage)`.
   A listener that throws is logged and skipped.
 - Sounds: `PlaySound(enemy, event)`. Prey: `IsPrey(enemy)`.
+- Other monsters: `MonstersNear(point, range, filter)`, `KindOf(enemy)`, `IsKind(enemy, kinds)`, `HurtMonster(enemy, amount)`.
 - `MonsterAI` (the monster): `Type`, `Mechanic`, `MaxHealth`, `Target`, `SpeedBoost`, `PlaySound(event)`, `SendToAll`, `SendToServer`.
 
 ## How it works
@@ -149,7 +170,8 @@ everyone hears the same clip) and one for mechanics (`MonsterFramework.Mech`). C
 | `StartOfRound.Start` | postfix | registers the named message; checks for name clashes once |
 | `StartOfRound.OnDestroy` | postfix | unregisters the named message |
 | `EverythingCanDieAlternative.Plugin.IsModEnabledForEnemy` | postfix | only when that mod is installed (see above) |
-| `DoAIInterval` of each class in the `Prey` › `Hunters` setting (`CrawlerAI`, `FlowermanAI`...) | postfix | steers that monster toward prey it sees; does nothing while no prey is alive |
+| `DoAIInterval` of each class in the `Prey` › `Hunters` setting (`CrawlerAI`, `FlowermanAI`...), and of classes a prey names in `HuntedBy` | postfix | steers that monster toward prey it sees; does nothing while no prey is alive |
+| `EnemyAI.SetClientCalculatingAI` | prefix | fliers only: keeps their navigation agent off (the game switches it on every frame); everything else untouched |
 
 `MonsterAI` overrides `EnemyAI.Awake`, `Start`, `Update`, `DoAIInterval`, `OnCollideWithPlayer`, `OnCollideWithEnemy`, `HitEnemy`, `KillEnemy` and `OnDestroy` on
 its own monsters only.

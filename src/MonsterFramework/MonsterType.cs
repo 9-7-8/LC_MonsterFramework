@@ -45,6 +45,7 @@ namespace MonsterFramework
             if (!t.Enabled.Value) { Plugin.Log.LogInfo($"{spec.Name} is turned off in the settings"); return t; }
             t.Build();
             t.RegisterSpawns();
+            if (spec.Prey) Prey.AddNamedHunters(spec.HuntedBy);
             Hooks.Registered(t);
             Plugin.Log.LogInfo($"{spec.Name} added (from {owner?.Info?.Metadata?.Name ?? "?"}): {t.Health.Value} health, {t.Damage.Value} damage, spawns {t.Spawns.Value}, sounds: {t.Sounds.Describe()}");
             return t;
