@@ -12,3 +12,4 @@ release/*.zip
 work/
 **/bin/
 **/obj/
+example/*.zip
