@@ -159,8 +159,8 @@ namespace MonsterFramework
             // a model brings no scripts of its own: its animator (if any) and colliders would fight the framework
             foreach (var a in m.GetComponentsInChildren<Animator>(true)) UnityEngine.Object.Destroy(a);
             foreach (var c in m.GetComponentsInChildren<Collider>(true)) UnityEngine.Object.Destroy(c);
-            ToBindPose(m);
-            m.transform.localRotation = Quaternion.Euler(0f, Spec.ModelTurn, 0f);
+            var upright = ToBindPose(m);
+            m.transform.localRotation = Quaternion.Euler(0f, Spec.ModelTurn, 0f) * upright;
             Remake(m);
             int enemies = LayerMask.NameToLayer("Enemies");
             foreach (var t in m.GetComponentsInChildren<Transform>(true)) if (enemies >= 0) t.gameObject.layer = enemies;
@@ -169,7 +169,7 @@ namespace MonsterFramework
             var head = Motion.FindHead(m.transform);
             if (Spec.ModelTurn == 0f && head != null && Visual.InverseTransformPoint(head.position).z - b.center.z < -0.1f * Mathf.Max(b.size.x, b.size.z))
             {
-                m.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+                m.transform.localRotation = Quaternion.Euler(0f, 180f, 0f) * upright;
                 b = Bounds(m);
                 Plugin.Log.LogInfo($"{Spec.Name}: its head ({head.name}) was at the back, so the model was turned around");
             }
@@ -247,8 +247,10 @@ namespace MonsterFramework
         /// <summary>Puts every bone of the model's skinned meshes where the mesh's bind pose says it belongs, so the mesh is
         /// drawn the way it was modelled. The framework plays no clips, and a model converted from glTF can keep its bones in
         /// an animation's pose (render check run 4, 2026-12-11: meshes torn into spikes up to 10 m long). Parents go first;
-        /// a bone used by several meshes takes the first one's bind pose.</summary>
-        public static void ToBindPose(GameObject m)
+        /// a bone used by several meshes takes the first one's bind pose. Returns the turn (in the model's own space, snapped
+        /// to quarter turns) that gives its top bone back the facing the file left it in: a bind pose made in Blender is often
+        /// lying on its back (Z up), while the file's own pose stood it up (render check run 5). Identity when nothing moved.</summary>
+        public static Quaternion ToBindPose(GameObject m)
         {
             var want = new Dictionary<Transform, Matrix4x4>();
             foreach (var sk in m.GetComponentsInChildren<SkinnedMeshRenderer>(true))
@@ -259,9 +261,12 @@ namespace MonsterFramework
                 for (int i = 0; i < bones.Length && i < binds.Length; i++)
                     if (bones[i] != null && !want.ContainsKey(bones[i])) want[bones[i]] = at * binds[i].inverse;
             }
-            if (want.Count == 0) return;
+            if (want.Count == 0) return Quaternion.identity;
             // parents before children: sort by depth
             int Depth(Transform t) { int d = 0; while (t != null) { d++; t = t.parent; } return d; }
+            var top = want.Keys.OrderBy(Depth).First();
+            var inv = Quaternion.Inverse(m.transform.rotation);
+            var before = inv * top.rotation;
             foreach (var kv in want.OrderBy(k => Depth(k.Key)))
             {
                 var t = kv.Key;
@@ -273,6 +278,15 @@ namespace MonsterFramework
                 var rot = Quaternion.LookRotation((Vector3)local.GetColumn(2) / sz, (Vector3)local.GetColumn(1) / sy);
                 t.localPosition = pos; t.localRotation = rot; t.localScale = new Vector3(sx, sy, sz);
             }
+            var turn = before * Quaternion.Inverse(inv * top.rotation);
+            Vector3 Snap(Vector3 v)
+            {
+                var a = new Vector3(Mathf.Abs(v.x), Mathf.Abs(v.y), Mathf.Abs(v.z));
+                return a.x >= a.y && a.x >= a.z ? new Vector3(Mathf.Sign(v.x), 0, 0) : a.y >= a.z ? new Vector3(0, Mathf.Sign(v.y), 0) : new Vector3(0, 0, Mathf.Sign(v.z));
+            }
+            var f = Snap(turn * Vector3.forward); var u = Snap(turn * Vector3.up);
+            if (Mathf.Abs(Vector3.Dot(f, u)) > 0.5f) return Quaternion.identity;
+            return Quaternion.LookRotation(f, u);
         }
 
         /// <summary>Where a model's meshes are really drawn, in the space <paramref name="toSpace"/> maps world points into (zero
