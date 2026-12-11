@@ -39,6 +39,7 @@ namespace ViroxDrone
         Transform model; Vector3 modelRest;
         readonly List<(Renderer r, int i, Color baseGlow)> glowing = new List<(Renderer, int, Color)>();
         MaterialPropertyBlock block;
+        static bool warnedNoGlow;
         Light light; HDAdditionalLightData lightData; Color glowColour = new Color(0.4f, 1f, 0.7f);
 
         static int Alive() { drones.RemoveAll(d => d == null || d.isEnemyDead); return drones.Count; }
@@ -318,12 +319,18 @@ namespace ViroxDrone
                 for (int i = 0; i < mats.Length; i++)
                 {
                     var m = mats[i];
-                    if (m == null || !m.HasProperty("_EmissiveColorMap") || m.GetTexture("_EmissiveColorMap") == null) continue;
-                    glowing.Add((r, i, m.GetColor("_EmissiveColor")));
+                    if (m == null) continue;
+                    // the glow's colour is kept even when the framework turned the glow map off, so the light still matches
                     if (m.HasProperty("_EmissiveColorLDR")) { var c = m.GetColor("_EmissiveColorLDR"); if (c.maxColorComponent > 0.01f) glowColour = c; }
+                    if (!m.HasProperty("_EmissiveColorMap") || m.GetTexture("_EmissiveColorMap") == null) continue;
+                    glowing.Add((r, i, m.GetColor("_EmissiveColor")));
                 }
             }
-            if (glowing.Count == 0) Plugin.Log.LogWarning("The Virox Drone's model has no glowing material: check the bundle's build report (glow.txt)");
+            if (glowing.Count == 0 && !warnedNoGlow)
+            {
+                warnedNoGlow = true;
+                Plugin.Log.LogWarning("The Virox Drone's model isn't glowing (the framework's Glow setting, or no glow map in the bundle: see its build report, glow.txt); only its light shows");
+            }
             if (!Plugin.GlowLight.Value) return;
             try
             {
