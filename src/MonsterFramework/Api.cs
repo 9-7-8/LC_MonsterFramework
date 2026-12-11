@@ -43,6 +43,9 @@ namespace MonsterFramework
         public float Speed = 3.5f, ChaseSpeed = 6.5f;
         /// <summary>How far it sees players, in metres.</summary>
         public float SightRange = 20f;
+        /// <summary>Seconds a chase goes on after it last saw the player (6 = it keeps searching a while; 1 = it gives up as
+        /// soon as the player is out of sight).</summary>
+        public float LoseSightAfter = 6f;
         public Where Where = Where.Inside;
         /// <summary>Which moons and how often, as "moon = weight" separated by commas. Moon names as the game writes them
         /// ("Experimentation"), or All, Vanilla, Modded. Weights are against the moon's other monsters (vanilla ones are 1 to 100).</summary>
@@ -60,8 +63,25 @@ namespace MonsterFramework
         public int DropTier = -1;
         /// <summary>The bestiary entry on the terminal.</summary>
         public string Description;
-        /// <summary>Sounds (all optional): on spotting a player, when hit, on dying, on attacking.</summary>
+        /// <summary>Its sounds by event, usually <c>MonsterSounds.FromBundle(bundle)</c>: idle, notice, attack, hurt and die
+        /// are played by the framework; any other name is the mechanic's own (<see cref="MonsterAI.PlaySound"/>). Several clips
+        /// for one event (idle_1, idle_2 …) are picked from at random. See <see cref="MonsterSounds"/>.</summary>
+        public Dictionary<string, AudioClip[]> Sounds;
+        /// <summary>The first version's sounds, still read: the same as Sounds["notice"], ["hurt"], ["die"] and ["attack"].</summary>
         public AudioClip Roar, Hurt, Die, Attack;
+        /// <summary>How loud its sounds are (1 = as recorded). Setting, changes at once.</summary>
+        public float SoundVolume = 1f;
+        /// <summary>How far its sounds carry, in metres.</summary>
+        public float SoundRange = 30f;
+        /// <summary>Seconds between its idle sounds, at random between these two (0 = no idle sounds).</summary>
+        public float IdleEvery = 8f, IdleEveryMax = 16f;
+        /// <summary>Its sounds are noise other monsters hear (Eyeless dogs come to see what it is).</summary>
+        public bool SoundsAttractMonsters = false;
+        /// <summary>Other monsters hunt it the way they hunt players: they go for it when they see it, and each touch costs it
+        /// a hit (see <see cref="PreyHitEvery"/>). It never hunts other prey. Which monsters hunt is a framework setting.</summary>
+        public bool Prey = false;
+        /// <summary>Prey only: while a hunting monster touches it, it loses one hit this often, in seconds.</summary>
+        public float PreyHitEvery = 1f;
     }
 
     /// <summary>A monster's own mechanic. One is made for each monster in the game, on every computer; override what it needs.
@@ -83,6 +103,9 @@ namespace MonsterFramework
         public virtual void OnHurt(int damage, PlayerControllerB by) { }
         /// <summary>It died (every computer).</summary>
         public virtual void OnDeath() { }
+        /// <summary>A message this monster's mechanic sent with <see cref="MonsterAI.SendToAll"/> (every computer, the sender
+        /// too) or <see cref="MonsterAI.SendToServer"/> (the host only). Two numbers: what it means is up to the mechanic.</summary>
+        public virtual void OnMessage(int code, int value) { }
     }
 
     /// <summary>Monster Framework's public API: register monsters, and the shared damage system (health, hurting, healing,
@@ -109,6 +132,12 @@ namespace MonsterFramework
 
         /// <summary>Heal a framework monster (owner's computer; the others follow with the next hit or death).</summary>
         public static void Heal(EnemyAI monster, int amount) { if (monster is MonsterAI m && !m.isEnemyDead) m.enemyHP = Mathf.Min(m.MaxHealth, m.enemyHP + Mathf.Max(0, amount)); }
+
+        /// <summary>Play one of a framework monster's sounds by event name, from the monster, for everyone (any computer).</summary>
+        public static void PlaySound(EnemyAI monster, string soundEvent) { if (monster is MonsterAI m) m.PlaySound(soundEvent); }
+
+        /// <summary>Is this a framework monster that other monsters hunt (<see cref="MonsterSpec.Prey"/>)?</summary>
+        public static bool IsPrey(EnemyAI e) => e is MonsterAI m && m.Type != null && m.Type.Spec.Prey;
 
         /// <summary>Health left (hits) and the most it can have.</summary>
         public static int HealthOf(EnemyAI monster) => monster != null ? monster.enemyHP : 0;

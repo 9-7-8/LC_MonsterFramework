@@ -38,6 +38,8 @@ namespace MonsterFramework
             return null;
         }
 
+        /// <summary>How fast the monster is moving now, in metres a second (smoothed).</summary>
+        public float Speed => speed;
         /// <summary>A hit on a player.</summary>
         public void Lunge() => lungeAt = Time.time;
         /// <summary>It was hit.</summary>

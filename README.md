@@ -20,13 +20,17 @@ The quick way (this repo's tools, run from a folder holding both this repo and t
 
 ```sh
 python -I tools/new_monster.py "Bog Lurker" --health 4 --damage 35 --where Inside --style Ambusher --spawns "All = 15"
-# put the rigged model (.fbx), its textures (.png) and any sounds (roar/hurt/die/attack .wav or .ogg) in ../monster-bog-lurker/model/
+# put the rigged model (.fbx), its textures (.png) and its sounds (.wav or .ogg, named by event: idle_1.ogg, notice.ogg, die.ogg...) in ../monster-bog-lurker/model/
 cd ../monster-bog-lurker && sh tools/build.sh
 ```
 
 `tools/build_monster.sh` builds the asset bundle with Unity 2022.3.62f2 (HDRP), making each of the model's materials
 HDRP/Lit with its own textures; `MonsterBundleBuilder.cs` (in `unity/`) is the editor script it runs. The model needs no
-animations, no colliders and no scripts. If its head is at the back (Blender and Unity disagree about forward), the framework
+animations, no colliders and no scripts. Glow: a texture named `*glow*`, `*emiss*` or `*emission*` (or the material's own
+emissive map) becomes the emissive map; with a `glow.txt` in `model/` (`from=bright`) the builder makes one from the
+texture's bright, coloured parts instead. Metal and smoothness: the material's metallic map or a picture named `*metal*`,
+`*rough*` or `*_orm*` becomes an HDRP mask map (glTF packing by default, grey = metal only; `mask=gltf|unity|grey|off` in
+`glow.txt`). If its head is at the back (Blender and Unity disagree about forward), the framework
 turns it around by itself; `ModelTurn` turns it by hand.
 
 `example/` holds a complete example monster, the Scuttler: `example/model/` is made by `tools/blender_test_creature.py`
@@ -42,6 +46,7 @@ turns it around by itself; `ModelTurn` turns it by hand.
 | `Damage`, `AttackCooldown` | 30, 1.2 s | Damage per hit on a player (100 = full health). Setting. |
 | `Speed`, `ChaseSpeed` | 3.5, 6.5 | Roaming and chasing speed. Setting (multiplier). |
 | `SightRange` | 20 m | How far it sees. It also notices anyone within 5 m whichever way it faces. |
+| `LoseSightAfter` | 6 s | A chase ends this long after it last saw its target. |
 | `Where` | Inside | Inside, Outside or Daytime. |
 | `Spawns` | `All = 20` | `moon = weight` pairs: All, Vanilla, Modded, a vanilla moon (`Experimentation`) or a modded moon's name. Setting. |
 | `PowerLevel`, `MaxCount` | 1, 2 | Its share of a moon's monster budget, and how many at once. Settings. |
@@ -50,7 +55,12 @@ turns it around by itself; `ModelTurn` turns it by hand.
 | `DeathLine` | "Was killed by a {Name}." | Coroner's line. |
 | `DropTier` | -1 | Extermination Crew drop tier 0 to 4; -1 = from the power level (≤1: 1, ≤2: 2, ≤3: 3, more: 4). |
 | `Description` | | The terminal bestiary text. |
-| `Roar`, `Hurt`, `Die`, `Attack` | | Sounds: on spotting a player, when hit, on dying, on striking. |
+| `Sounds` | | Event name → clips (`MonsterSounds.FromBundle(bundle)` reads a bundle's clips by name). See Sounds below. |
+| `Roar`, `Hurt`, `Die`, `Attack` | | Older single sounds; the same as `Sounds["notice"]`, `["hurt"]`, `["die"]`, `["attack"]`. |
+| `SoundVolume`, `SoundRange` | 1, 30 m | Loudness (also a live setting, 0 to 2) and how far away it's heard. |
+| `IdleEvery`, `IdleEveryMax` | 8, 16 s | An idle sound every this many seconds (random in between). |
+| `SoundsAttractMonsters` | false | Its sounds are noises the game's hearing monsters (Eyeless dogs) react to. |
+| `Prey`, `PreyHitEvery` | false, 1 s | Other monsters hunt it the way they hunt players; a hunting monster touching it takes one hit off it per this many seconds. |
 
 ### A mechanic
 
@@ -63,7 +73,37 @@ public class LurkerMechanic : MonsterMechanic
 
 One mechanic is made for each monster on every computer. `OnSpawn`, `OnUpdate` (every frame, every computer),
 `OnOwnerInterval` (five times a second on the owner, after the framework's own decision; return true to steer it yourself),
-`OnHitPlayer(player, ref damage)` (the hit player's computer; return false to cancel), `OnHurt`, `OnDeath`.
+`OnHitPlayer(player, ref damage)` (the hit player's computer; return false to cancel), `OnHurt`, `OnDeath`,
+`OnMessage(code, value)`: two numbers a mechanic sends with `Monster.SendToAll(code, value)` (every computer, the sender too)
+or `Monster.SendToServer(code, value)` (the host only).
+
+### Sounds
+
+Name each clip by its event; a number after it (`idle_2`) makes it one of several, picked at random. Standard events,
+from how many sounds each vanilla monster has (most have 9 to 20 clips, 2 to 7 variations per situation):
+
+| Event | When | Played on |
+|---|---|---|
+| `idle` | every `IdleEvery` to `IdleEveryMax` seconds while alive | everyone |
+| `move` | a loop (footsteps, hovering), louder the faster it moves; silent when still | everyone |
+| `notice` | it spots a player and starts a chase | everyone |
+| `attack` | it strikes a player | everyone |
+| `hurt` | it's hit | everyone |
+| `stun` | it's stunned | everyone |
+| `die` | it dies | everyone |
+
+Aliases: roar/spot/alert/aggro/angry → notice, hit → hurt, death/dead → die, ambient → idle, footsteps/walk/hover/loop →
+move, stunned → stun. Any other name is a custom event for a mechanic: `Monster.PlaySound("resurrect")` or
+`Api.PlaySound(enemy, "name")`. An event with no clips is silent. Clips play from the monster, on the game's walkie-talkies
+too; attack and hurt on its effects source, the rest on its voice.
+
+### Prey
+
+`Prey = true` makes other monsters hunt it. Framework monsters that aren't prey and deal damage go after it when nobody is in
+sight; of the game's monsters, those listed in the `Prey` › `Hunters` setting do (by class name; default: Thumper, Bracken,
+Bunker spider, Nutcracker, Masked, Butler, Hygrodere, Coil-head, Baboon hawk, Kidnapper fox, Maneater, Forest keeper; not the
+Eyeless dogs, which hunt by sound). Each hunter steers toward the nearest prey it can see within `SightRange` (20 m),
+unless it's following a player who is closer. Touching prey takes a hit off it every `PreyHitEvery` seconds.
 
 ## Public API (`MonsterFramework.Api`)
 
@@ -74,7 +114,8 @@ Hard-depend on `nine78.monsterframework`. Best-effort stability: documented, may
 - The shared damage system: `Damage(enemy, amount, by)`, `Heal(enemy, amount)`, `HealthOf`, `MaxHealthOf`.
 - Events: `MonsterSpawned`, `MonsterHurt(monster, damage, by)`, `MonsterKilled`, `PlayerHit(monster, player, damage)`.
   A listener that throws is logged and skipped.
-- `MonsterAI` (the monster): `Type`, `Mechanic`, `MaxHealth`, `Target`, `SpeedBoost`.
+- Sounds: `PlaySound(enemy, event)`. Prey: `IsPrey(enemy)`.
+- `MonsterAI` (the monster): `Type`, `Mechanic`, `MaxHealth`, `Target`, `SpeedBoost`, `PlaySound(event)`, `SendToAll`, `SendToServer`.
 
 ## How it works
 
@@ -85,7 +126,8 @@ Hard-depend on `nine78.monsterframework`. Best-effort stability: documented, may
   HDRP/Lit (a bundle's copy of the shader can draw magenta), and it's measured to size everything else.
 - **AI** (`MonsterAI.cs`, an `EnemyAI`): three states (roam with the game's search routine, chase, flee). The owner decides;
   every computer moves the model. No RPCs of its own: it uses the game's state, hit and kill RPCs, plus one named message
-  (`MonsterFramework.Lunge`) so everyone sees a strike. Spawned copies get their `hideFlags` cleared (LethalLib marks its
+  (`MonsterFramework.Lunge`) so everyone sees a strike, one for sounds (`MonsterFramework.Sound`: event and clip, so
+everyone hears the same clip) and one for mechanics (`MonsterFramework.Mech`). Clients send to the host, which passes them on. Spawned copies get their `hideFlags` cleared (LethalLib marks its
   template hidden, which would keep monsters out of `FindObjectsOfType`).
 - **Damage**: `HitEnemy` takes `force` hits of health on every computer; the owner kills it at 0. A hit on a player happens
   on that player's computer (`OnCollideWithPlayer` → `DamagePlayer`, cause Mauling), once per cooldown.
@@ -106,8 +148,9 @@ Hard-depend on `nine78.monsterframework`. Best-effort stability: documented, may
 | `StartOfRound.Start` | postfix | registers the named message; checks for name clashes once |
 | `StartOfRound.OnDestroy` | postfix | unregisters the named message |
 | `EverythingCanDieAlternative.Plugin.IsModEnabledForEnemy` | postfix | only when that mod is installed (see above) |
+| `DoAIInterval` of each class in the `Prey` › `Hunters` setting (`CrawlerAI`, `FlowermanAI`...) | postfix | steers that monster toward prey it sees; does nothing while no prey is alive |
 
-`MonsterAI` overrides `EnemyAI.Awake`, `Start`, `Update`, `DoAIInterval`, `OnCollideWithPlayer`, `HitEnemy` and `KillEnemy` on
+`MonsterAI` overrides `EnemyAI.Awake`, `Start`, `Update`, `DoAIInterval`, `OnCollideWithPlayer`, `OnCollideWithEnemy`, `HitEnemy`, `KillEnemy` and `OnDestroy` on
 its own monsters only.
 
 ## Testing

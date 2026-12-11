@@ -1,0 +1,98 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using BepInEx.Configuration;
+using HarmonyLib;
+using UnityEngine;
+
+namespace MonsterFramework
+{
+    /// <summary>Prey: framework monsters that other monsters hunt the way they hunt players (<see cref="MonsterSpec.Prey"/>).
+    /// The game's monsters only ever chase players (their targets are players, picked in each monster's own DoAIInterval), so
+    /// each hunting monster's DoAIInterval gets a postfix: on its owner, after its own decision, if it sees prey closer than
+    /// the player it's after (or isn't after anyone), it goes to the prey instead. The kill happens on contact, in the prey's own
+    /// code (<see cref="MonsterAI.OnCollideWithEnemy"/>), so no monster's attack code is touched. Framework monsters that
+    /// aren't prey go for prey they see while roaming. Which game monsters hunt is a setting (class names).</summary>
+    internal static class Prey
+    {
+        static readonly List<MonsterAI> alive = new List<MonsterAI>();
+        static readonly HashSet<string> hunters = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        static ConfigEntry<string> huntersSetting;
+        static ConfigEntry<float> sightSetting;
+
+        /// <summary>The game's monsters that hunt prey by default: the ones that walk to what they chase. Left out: Eyeless dogs
+        /// (blind: they come to a prey's sounds instead, see MonsterSpec.SoundsAttractMonsters), hoarding bugs, snare fleas,
+        /// jesters, barbers, Old Birds, and monsters that don't move to their prey.</summary>
+        internal const string DefaultHunters = "CrawlerAI, FlowermanAI, SandSpiderAI, NutcrackerEnemyAI, MaskedPlayerEnemy, ButlerEnemyAI, " +
+            "BlobAI, SpringManAI, BaboonBirdAI, BushWolfEnemy, CaveDwellerAI, ForestGiantAI";
+
+        internal static IReadOnlyList<MonsterAI> Alive => alive;
+
+        internal static void Bind(ConfigFile cfg)
+        {
+            huntersSetting = cfg.Bind("Prey", "Hunters", DefaultHunters,
+                "The game's (or other mods') monsters, by class name, that hunt prey monsters (like the Virox Drone) the way they hunt players. Framework monsters always do. Needs a restart.");
+            sightSetting = cfg.Bind("Prey", "SightRange", 20f, new ConfigDescription("How far a hunting monster sees prey, in metres.", new AcceptableValueRange<float>(5f, 60f)));
+            foreach (var n in huntersSetting.Value.Split(',')) if (!string.IsNullOrWhiteSpace(n)) hunters.Add(n.Trim());
+        }
+
+        /// <summary>Patches the DoAIInterval of every hunting class that has its own.</summary>
+        internal static void Patch(Harmony h)
+        {
+            int patched = 0;
+            foreach (var name in hunters)
+            {
+                var t = AccessTools.TypeByName(name);
+                if (t == null || !typeof(EnemyAI).IsAssignableFrom(t) || typeof(MonsterAI).IsAssignableFrom(t)) { Plugin.Log.LogInfo($"Prey hunters: no monster class called {name} here"); continue; }
+                var m = AccessTools.DeclaredMethod(t, "DoAIInterval");
+                if (m == null) { Plugin.Log.LogInfo($"Prey hunters: {name} has no DoAIInterval of its own, so it can't be steered"); continue; }
+                try { h.Patch(m, postfix: new HarmonyMethod(typeof(Prey), nameof(AfterInterval))); patched++; }
+                catch (Exception x) { Plugin.Log.LogWarning($"Prey hunters: couldn't patch {name}: {x.Message}"); }
+            }
+            Plugin.Log.LogInfo($"Prey hunters: {patched} monster kinds hunt prey");
+        }
+
+        internal static void Add(MonsterAI m) { if (m != null && !alive.Contains(m)) alive.Add(m); }
+        internal static void Remove(MonsterAI m) { alive.Remove(m); alive.RemoveAll(x => x == null); }
+
+        /// <summary>Does this monster hunt prey? Framework monsters that hurt players and aren't prey; game monsters on the list.</summary>
+        internal static bool IsHunter(EnemyAI e)
+        {
+            if (e == null || e.isEnemyDead) return false;
+            if (e is MonsterAI m) return m.Type != null && !m.Type.Spec.Prey && m.Type.Damage.Value > 0;
+            return hunters.Contains(e.GetType().Name);
+        }
+
+        static void AfterInterval(EnemyAI __instance)
+        {
+            try { Steer(__instance, sightSetting?.Value ?? 20f); }
+            catch (Exception x) { Plugin.Log.LogDebug($"Prey: {x.Message}"); }
+        }
+
+        /// <summary>On the hunter's owner: the nearest prey it can see, if nearer than the player it's after; it goes there.</summary>
+        internal static void Steer(EnemyAI h, float sight)
+        {
+            if (alive.Count == 0 || h == null || !h.IsOwner || h.isEnemyDead || h.stunNormalizedTimer > 0f || h.inSpecialAnimation) return;
+            if (h.agent == null || !h.agent.enabled || !h.agent.isOnNavMesh || h.eye == null) return;
+            MonsterAI best = null; float bestD = float.MaxValue;
+            var at = h.transform.position;
+            for (int i = alive.Count - 1; i >= 0; i--)
+            {
+                var p = alive[i];
+                if (p == null) { alive.RemoveAt(i); continue; }
+                if (p == h || p.isEnemyDead || p.isOutside != h.isOutside) continue;
+                float d = Vector3.Distance(at, p.transform.position);
+                if (d > sight || d >= bestD) continue;
+                // close by it notices whichever way it faces; further off it has to see it
+                if (d > 4f && !h.CheckLineOfSightForPosition(p.transform.position + Vector3.up * 0.5f, 90f, (int)sight, 4f)) continue;
+                best = p; bestD = d;
+            }
+            if (best == null) return;
+            var player = h.targetPlayer;
+            if (player != null && !player.isPlayerDead && player.isPlayerControlled && Vector3.Distance(at, player.transform.position) <= bestD) return;
+            h.movingTowardsTargetPlayer = false;
+            h.SetDestinationToPosition(best.transform.position, checkForPath: false);
+            h.agent.SetDestination(best.transform.position);
+        }
+    }
+}

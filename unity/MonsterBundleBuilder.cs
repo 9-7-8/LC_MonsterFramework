@@ -1,5 +1,6 @@
 // Builds one monster's asset bundle for Monster Framework: its rigged model (no animations needed) as the prefab "Monster",
-// every material made HDRP/Lit with the model's own textures, and any sounds (named roar, hurt, die, attack, or anything
+// every material made HDRP/Lit with the model's own textures (and its glow: an emissive map, or with glow.txt the texture's
+// bright parts), and any sounds (named roar, hurt, die, attack, or anything
 // else for the monster's own mechanic). Copied into Company R&D's Unity project (Assets/MonsterFramework/Editor) by
 // tools/build_monster.sh, which also copies the monster's model folder to Assets/MonsterFramework/Monster and runs:
 // Unity.exe -batchmode -projectPath <project> -executeMethod MonsterBundleBuilder.Build -quit -logFile <log> -monsterBundle <name>
@@ -37,6 +38,7 @@ public static class MonsterBundleBuilder
         Directory.CreateDirectory(Gen);
         AssetDatabase.Refresh();
         var lit = Shader.Find("HDRP/Lit") ?? throw new Exception("HDRP/Lit shader not found");
+        ReadGlowSettings();
 
         var pngs = Directory.GetFiles(Root, "*.*", SearchOption.AllDirectories)
             .Where(f => f.EndsWith(".png", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".tga", StringComparison.OrdinalIgnoreCase))
@@ -45,6 +47,7 @@ public static class MonsterBundleBuilder
         {
             var ti = (TextureImporter)AssetImporter.GetAtPath(p);
             ti.textureType = p.ToLowerInvariant().Contains("normal") ? TextureImporterType.NormalMap : TextureImporterType.Default;
+            if (IsMetalMap(p)) ti.sRGBTexture = false;   // metal/roughness values are data, not colours
             ti.maxTextureSize = 2048; ti.SaveAndReimport();
         }
 
@@ -84,7 +87,7 @@ public static class MonsterBundleBuilder
                     if (tex == null)
                     {
                         var named = pngs.FirstOrDefault(p => string.Equals(Path.GetFileNameWithoutExtension(p), key, StringComparison.OrdinalIgnoreCase))
-                            ?? (pngs.Count(p => !p.ToLowerInvariant().Contains("normal")) == 1 ? pngs.First(p => !p.ToLowerInvariant().Contains("normal")) : null);
+                            ?? (pngs.Count(IsColourMap) == 1 ? pngs.First(IsColourMap) : null);
                         if (named != null) tex = AssetDatabase.LoadAssetAtPath<Texture2D>(named);
                     }
                     hd = new Material(lit) { name = "Monster_" + key };
@@ -93,10 +96,12 @@ public static class MonsterBundleBuilder
                     var normal = pngs.FirstOrDefault(p => p.ToLowerInvariant().Contains("normal"));
                     if (normal != null) { hd.SetTexture("_NormalMap", AssetDatabase.LoadAssetAtPath<Texture2D>(normal)); hd.EnableKeyword("_NORMALMAP"); }
                     hd.SetFloat("_Metallic", 0f); hd.SetFloat("_Smoothness", 0.3f);
+                    string maskFrom = Mask(hd, m, key, tex, pngs);
+                    string glowFrom = Glow(hd, m, key, tex, pngs);
                     try { UnityEditor.Rendering.HighDefinition.HDShaderUtils.ResetMaterialKeywords(hd); } catch { }
                     AssetDatabase.CreateAsset(hd, $"{Gen}/Monster_{Safe(key)}.mat");
                     made[key] = hd;
-                    report.Add($"material {key}: {(tex != null ? "texture " + tex.name : "colour only")}");
+                    report.Add($"material {key}: {(tex != null ? "texture " + tex.name : "colour only")}{(maskFrom != null ? ", metal/smoothness from " + maskFrom : "")}{(glowFrom != null ? ", glow from " + glowFrom : "")}");
                 }
                 mats[i] = made[key];
             }
@@ -124,6 +129,214 @@ public static class MonsterBundleBuilder
         if (manifest == null) throw new Exception("BuildAssetBundles returned null");
         File.WriteAllLines(Path.Combine(outDir, "build-report.txt"), report);
         Debug.Log("MONSTER BUNDLE OK " + bundle);
+    }
+
+    // ---------------- glow ----------------
+    // glow.txt in the model folder (optional), lines of key = value:
+    //   from = auto | map | bright   (auto: an emissive map if there is one, else the texture's bright parts)
+    //   brightness = 0.75            (bright: how bright a pixel must be, 0 to 1)
+    //   saturation = 0.3             (bright: how strongly coloured, 0 to 1; 0 lets white parts glow too)
+    //   strength = 12                (how strongly it glows; the game's own setting can change it later)
+    //   exposure = 0.25              (0 = glows the same in the dark and in daylight, 1 = dimmed like everything else)
+    // Without glow.txt, only a model with an emissive map glows (strength 12).
+    static readonly Dictionary<string, string> glow = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    static bool glowFile;
+
+    static void ReadGlowSettings()
+    {
+        glow.Clear();
+        var path = Path.Combine(Root, "glow.txt");
+        glowFile = File.Exists(path);
+        if (!glowFile) return;
+        foreach (var line in File.ReadAllLines(path))
+        {
+            int eq = line.IndexOf('=');
+            if (eq > 0 && !line.TrimStart().StartsWith("#")) glow[line.Substring(0, eq).Trim()] = line.Substring(eq + 1).Trim();
+        }
+        report.Add("glow.txt: " + string.Join(", ", glow.Select(kv => kv.Key + " = " + kv.Value)));
+    }
+
+    static float G(string key, float def) => glow.TryGetValue(key, out var v) && float.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float f) ? f : def;
+
+    /// <summary>Gives the HDRP material its glow, if the model has one. Returns where the glow came from, or null.</summary>
+    static string Glow(Material hd, Material src, string key, Texture baseTex, List<string> pngs)
+    {
+        string from = glow.TryGetValue("from", out var f) ? f.ToLowerInvariant() : "auto";
+        Texture map = null; Color tint = Color.white; string where = null;
+        if (from != "bright")
+        {
+            if (src != null)
+                foreach (var prop in new[] { "_EmissiveColorMap", "_EmissionMap" })
+                    if (src.HasProperty(prop) && src.GetTexture(prop) != null) { map = src.GetTexture(prop); where = "the model's emissive map " + map.name; break; }
+            if (map == null)
+            {
+                // a picture named like an emissive map, the one named after this material or its texture first
+                var cands = pngs.Where(p => { var n = Path.GetFileNameWithoutExtension(p).ToLowerInvariant(); return n.Contains("emiss") || n.Contains("emission") || n.Contains("glow"); }).ToList();
+                string stem = baseTex != null ? baseTex.name.ToLowerInvariant().Split('_')[0] : "";
+                var pick = cands.FirstOrDefault(p => Path.GetFileNameWithoutExtension(p).ToLowerInvariant().Contains(key.ToLowerInvariant()))
+                    ?? (stem.Length > 0 ? cands.FirstOrDefault(p => Path.GetFileNameWithoutExtension(p).ToLowerInvariant().StartsWith(stem)) : null)
+                    ?? (cands.Count == 1 ? cands[0] : null);
+                if (pick != null) { map = AssetDatabase.LoadAssetAtPath<Texture2D>(pick); where = "the picture " + Path.GetFileName(pick); }
+            }
+            if (map != null && src != null && src.HasProperty("_EmissionColor") && src.GetColor("_EmissionColor").maxColorComponent > 0.01f) tint = src.GetColor("_EmissionColor");
+        }
+        if (map == null && glowFile && from != "map" && baseTex != null)
+        {
+            map = BrightParts(baseTex, key, G("brightness", 0.75f), G("saturation", 0.3f));
+            if (map != null) where = $"the bright parts of {baseTex.name}";
+        }
+        if (map == null) return null;
+        float strength = Mathf.Max(0f, G("strength", 12f));
+        hd.SetTexture("_EmissiveColorMap", map);
+        hd.EnableKeyword("_EMISSIVE_COLOR_MAP");
+        // the colour the light gives off: the map's own average glow colour, tinted, at full brightness
+        var avg = AverageGlow(map) * tint;
+        if (avg.maxColorComponent < 0.001f) avg = Color.white;
+        var ldr = avg / avg.maxColorComponent; ldr.a = 1f;
+        hd.SetFloat("_UseEmissiveIntensity", 0f);
+        hd.SetColor("_EmissiveColorLDR", ldr);
+        // the map holds the colours; the colour here only sets how strong it is (white × strength), so the map's own
+        // colours show. The light colour is kept apart in _EmissiveColorLDR for the mod to read.
+        hd.SetColor("_EmissiveColor", Color.white * strength);
+        hd.SetFloat("_EmissiveExposureWeight", Mathf.Clamp01(G("exposure", 0.25f)));
+        return where;
+    }
+
+    /// <summary>A picture that could be the colour texture: not a normal, metal/roughness or glow map.</summary>
+    static bool IsColourMap(string path)
+    {
+        var n = Path.GetFileNameWithoutExtension(path).ToLowerInvariant();
+        return !n.Contains("normal") && !IsMetalMap(path) && !n.Contains("emiss") && !n.Contains("glow");
+    }
+
+    static bool IsMetalMap(string path)
+    {
+        var n = Path.GetFileNameWithoutExtension(path).ToLowerInvariant();
+        return !n.Contains("normal") && (n.Contains("metal") || n.Contains("rough") || n == "orm" || n.EndsWith("_orm"));
+    }
+
+    /// <summary>Metal and smoothness: HDRP/Lit reads them from a mask map (R metal, G occlusion, B detail, A smoothness). Made
+    /// from the model material's own metallic map (Unity's layout: R metal, A smoothness), or else a picture named like a
+    /// metal/roughness map. Such a picture from a glTF/GLB model is packed the glTF way (G roughness, B metal); a grey picture
+    /// is metal only. glow.txt can say which: mask=gltf, mask=unity or mask=grey (or mask=off).</summary>
+    static string Mask(Material hd, Material src, string key, Texture baseTex, List<string> pngs)
+    {
+        string how = glow.TryGetValue("mask", out var mk) ? mk.ToLowerInvariant() : "auto";
+        if (how == "off") return null;
+        Texture map = null; string where = null; string layout = how;
+        if (src != null)
+            foreach (var prop in new[] { "_MaskMap", "_MetallicGlossMap" })
+                if (src.HasProperty(prop) && src.GetTexture(prop) != null)
+                {
+                    if (prop == "_MaskMap") { hd.SetTexture("_MaskMap", src.GetTexture(prop)); hd.EnableKeyword("_MASKMAP"); return "the model's mask map"; }
+                    map = src.GetTexture(prop); where = "the model's metallic map " + map.name; if (layout == "auto") layout = "unity"; break;
+                }
+        if (map == null)
+        {
+            var cands = pngs.Where(IsMetalMap).ToList();
+            string stem = baseTex != null ? baseTex.name.ToLowerInvariant().Split('_')[0] : "";
+            var pick = cands.FirstOrDefault(p => Path.GetFileNameWithoutExtension(p).ToLowerInvariant().Contains(key.ToLowerInvariant()))
+                ?? (stem.Length > 0 ? cands.FirstOrDefault(p => Path.GetFileNameWithoutExtension(p).ToLowerInvariant().StartsWith(stem)) : null)
+                ?? (cands.Count == 1 ? cands[0] : null);
+            if (pick == null) return null;
+            map = AssetDatabase.LoadAssetAtPath<Texture2D>(pick); where = "the picture " + Path.GetFileName(pick);
+        }
+        var px = Read(map, 2048, out int w, out int h, linear: true);
+        if (px == null) return null;
+        if (layout == "auto")
+        {
+            // grey (all three channels alike) = metal only; otherwise the glTF packing
+            int step = Mathf.Max(1, px.Length / 4096), grey = 0, n = 0;
+            for (int i = 0; i < px.Length; i += step, n++) if (Mathf.Abs(px[i].r - px[i].g) < 0.03f && Mathf.Abs(px[i].g - px[i].b) < 0.03f) grey++;
+            layout = grey > n * 0.95f ? "grey" : "gltf";
+        }
+        float baseSmooth = Mathf.Clamp01(G("smoothness", 0.3f));
+        var outPx = new Color[px.Length];
+        for (int i = 0; i < px.Length; i++)
+        {
+            var c = px[i];
+            float metal, smooth;
+            switch (layout)
+            {
+                case "unity": metal = c.r; smooth = c.a; break;
+                case "grey": metal = c.r; smooth = baseSmooth; break;
+                default: metal = c.b; smooth = 1f - c.g; break;   // glTF: G roughness, B metal
+            }
+            outPx[i] = new Color(metal, 1f, 0f, smooth);
+        }
+        var t = new Texture2D(w, h, TextureFormat.RGBA32, false, true);
+        t.SetPixels(outPx); t.Apply();
+        string path = $"{Gen}/{Safe(key)}_mask.png";
+        File.WriteAllBytes(path, t.EncodeToPNG());
+        UnityEngine.Object.DestroyImmediate(t);
+        AssetDatabase.ImportAsset(path);
+        var ti = (TextureImporter)AssetImporter.GetAtPath(path);
+        ti.sRGBTexture = false; ti.mipmapEnabled = true; ti.maxTextureSize = 2048; ti.SaveAndReimport();
+        hd.SetTexture("_MaskMap", AssetDatabase.LoadAssetAtPath<Texture2D>(path));
+        hd.EnableKeyword("_MASKMAP");
+        // with a mask map, HDRP/Lit scales its values by these ranges
+        hd.SetFloat("_Metallic", 1f);
+        hd.SetFloat("_SmoothnessRemapMin", 0f); hd.SetFloat("_SmoothnessRemapMax", 1f);
+        hd.SetFloat("_AORemapMin", 0f); hd.SetFloat("_AORemapMax", 1f);
+        report.Add($"mask map for {key}: {layout} layout from {map.name}");
+        return where + $" ({layout})";
+    }
+
+    /// <summary>A glow map made from a texture: its bright, coloured pixels keep their colour, the rest goes black.</summary>
+    static Texture2D BrightParts(Texture src, string key, float minV, float minS)
+    {
+        var px = Read(src, 2048, out int w, out int h);
+        if (px == null) return null;
+        var outPx = new Color[px.Length];
+        int lit = 0;
+        for (int i = 0; i < px.Length; i++)
+        {
+            Color.RGBToHSV(px[i], out _, out float s, out float v);
+            // a soft edge (0.08 wide) so the glow doesn't end in hard pixel steps
+            float k = Mathf.Clamp01((v - minV) / 0.08f) * Mathf.Clamp01((s - minS) / 0.08f + (minS <= 0f ? 1f : 0f));
+            outPx[i] = new Color(px[i].r * k, px[i].g * k, px[i].b * k, 1f);
+            if (k > 0.5f) lit++;
+        }
+        report.Add($"glow from bright parts of {src.name}: {100f * lit / px.Length:0.0}% of the texture glows");
+        if (lit == 0) return null;
+        var t = new Texture2D(w, h, TextureFormat.RGBA32, false);
+        t.SetPixels(outPx); t.Apply();
+        string path = $"{Gen}/{Safe(key)}_glow.png";
+        File.WriteAllBytes(path, t.EncodeToPNG());
+        UnityEngine.Object.DestroyImmediate(t);
+        AssetDatabase.ImportAsset(path);
+        var ti = (TextureImporter)AssetImporter.GetAtPath(path);
+        ti.sRGBTexture = true; ti.mipmapEnabled = true; ti.maxTextureSize = 2048; ti.SaveAndReimport();
+        return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+    }
+
+    static Color AverageGlow(Texture map)
+    {
+        var px = Read(map, 256, out _, out _);
+        if (px == null) return Color.white;
+        Color sum = Color.black; float wsum = 0f;
+        foreach (var c in px) { float wgt = c.maxColorComponent; sum += c * wgt; wsum += wgt; }
+        return wsum > 0f ? sum / wsum : Color.white;
+    }
+
+    /// <summary>A texture's pixels (it needn't be readable): drawn onto a temporary picture and read back, at most max wide.</summary>
+    static Color[] Read(Texture src, int max, out int w, out int h, bool linear = false)
+    {
+        w = Mathf.Min(src.width, max); h = Mathf.Max(1, Mathf.RoundToInt(src.height * (w / (float)src.width)));
+        var rt = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32, linear ? RenderTextureReadWrite.Linear : RenderTextureReadWrite.sRGB);
+        var prev = RenderTexture.active;
+        try
+        {
+            Graphics.Blit(src, rt);
+            RenderTexture.active = rt;
+            var t = new Texture2D(w, h, TextureFormat.RGBA32, false, linear);
+            t.ReadPixels(new Rect(0, 0, w, h), 0, 0); t.Apply();
+            var px = t.GetPixels();
+            UnityEngine.Object.DestroyImmediate(t);
+            return px;
+        }
+        catch (Exception e) { report.Add("couldn't read " + src.name + ": " + e.Message); return null; }
+        finally { RenderTexture.active = prev; RenderTexture.ReleaseTemporary(rt); }
     }
 
     static string Safe(string s) => new string(s.Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray());

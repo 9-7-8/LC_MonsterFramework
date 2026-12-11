@@ -1,7 +1,8 @@
 """python -I tools/new_monster.py "<Monster Name>" [options]
 Makes a new monster mod folder next to this one (../monster-<name>/) from the Scuttler example: the plugin with its spec
 filled in from the options, an empty mechanic to fill in, the csproj, a model/ folder for the rigged model (.fbx, its
-textures, and sounds named roar/hurt/die/attack), and a build script. Then:
+textures, sounds named idle/notice/attack/hurt/die or anything
+the mechanic plays, and an optional glow.txt), and a build script. Then:
   1. put the model in ../monster-<name>/model/
   2. sh tools/build.sh   (in the new folder: builds the bundle with Unity, then the DLL)
 Options (all optional; each becomes a setting players can change):
@@ -75,10 +76,8 @@ namespace {cls}
                 DeathLine = {q(a.line) if a.line else "null"},
                 DropTier = {a.tier},
                 Description = {q(desc)},
-                Roar = bundle.LoadAsset<AudioClip>("roar"),
-                Hurt = bundle.LoadAsset<AudioClip>("hurt"),
-                Die = bundle.LoadAsset<AudioClip>("die"),
-                Attack = bundle.LoadAsset<AudioClip>("attack"),
+                // every sound in model/, by file name: idle, notice, attack, hurt, die, or the mechanic's own (idle_1, idle_2 … are variants)
+                Sounds = MonsterSounds.FromBundle(bundle),
             }});
         }}
     }}
@@ -108,12 +107,12 @@ ls -la src/{cls}/bin/Release/netstandard2.1/{cls}.dll src/{cls}/Assets/{bundle}
 shutil.copy(os.path.join(F, "LICENSE"), dest)
 shutil.copy(os.path.join(F, ".gitignore"), dest)
 with open(os.path.join(dest, ".gitignore"), "a", encoding="utf-8") as g:
-    g.write("# the source model: her art, and its files carry the folder they were saved from
-model/
-")
+    g.write("# the source model: her art, and its files carry the folder they were saved from\nmodel/\n")
 open(os.path.join(dest, "model", "PUT-THE-MODEL-HERE.txt"), "w", encoding="utf-8").write(
     "The rigged model (.fbx; Blender: File > Export > FBX), its textures (.png; a normal map with 'normal' in its name),\n"
-    "and any sounds (.wav or .ogg) named roar, hurt, die and attack. No animations needed: Monster Framework moves it.\n"
+    "and any sounds (.wav or .ogg): idle, notice (sees a player), attack, hurt, die, or any name its mechanic plays;\n"
+    "idle_1, idle_2 ... are variants picked at random. Optional glow.txt makes the texture's bright parts glow (see\n"
+    "Monster Framework's unity/MonsterBundleBuilder.cs). No animations needed: Monster Framework moves it.\n"
     "A bone named Head (or Skull, or Neck) turns to look at its prey.\n")
 print("made", dest)
 print("next: put the model in", os.path.join(dest, "model"), "then: sh tools/build.sh (in", dest + ")")
