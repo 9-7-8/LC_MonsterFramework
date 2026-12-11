@@ -28,13 +28,14 @@ if not cls or not cls[0].isalpha(): sys.exit("the name needs to start with a let
 slug = re.sub(r"[^a-z0-9]+", "-", a.name.lower()).strip("-")
 bundle = slug.replace("-", "")
 dest = os.path.join(os.path.dirname(F), "monster-" + slug)
-if os.path.exists(dest): sys.exit(dest + " already exists")
+# a folder holding only the downloaded model (source/) is fine: the model check comes before the build
+if os.path.exists(dest) and set(os.listdir(dest)) - {"source"}: sys.exit(dest + " already exists")
 
 def q(s): return '"' + s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
 def f(x): return (str(x) if "." in str(x) else str(x) + ".0") + "f"
 
 src = os.path.join(dest, "src", cls)
-os.makedirs(src); os.makedirs(os.path.join(dest, "model")); os.makedirs(os.path.join(dest, "tools"))
+os.makedirs(src); os.makedirs(os.path.join(dest, "model"), exist_ok=True); os.makedirs(os.path.join(dest, "tools"))
 ex = os.path.join(F, "example", "src", "Scuttler")
 proj = open(os.path.join(ex, "Scuttler.csproj"), encoding="utf-8").read().replace("Scuttler", cls)
 proj = proj.replace(r"..\..\..\src\MonsterFramework", r"..\..\..\monster-framework\src\MonsterFramework")
@@ -107,7 +108,7 @@ ls -la src/{cls}/bin/Release/netstandard2.1/{cls}.dll src/{cls}/Assets/{bundle}
 shutil.copy(os.path.join(F, "LICENSE"), dest)
 shutil.copy(os.path.join(F, ".gitignore"), dest)
 with open(os.path.join(dest, ".gitignore"), "a", encoding="utf-8") as g:
-    g.write("# the source model: her art, and its files carry the folder they were saved from\nmodel/\n")
+    g.write("# the source model: her art, and its files carry the folder they were saved from\nmodel/\nsource/\n")
 open(os.path.join(dest, "model", "PUT-THE-MODEL-HERE.txt"), "w", encoding="utf-8").write(
     "The rigged model (.fbx; Blender: File > Export > FBX), its textures (.png; a normal map with 'normal' in its name),\n"
     "and any sounds (.wav or .ogg): idle, notice (sees a player), attack, hurt, die, or any name its mechanic plays;\n"
