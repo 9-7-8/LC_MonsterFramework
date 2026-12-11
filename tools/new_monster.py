@@ -7,7 +7,7 @@ the mechanic plays, and an optional glow.txt), and a build script. Then:
   2. sh tools/build.sh   (in the new folder: builds the bundle with Unity, then the DLL)
 Options (all optional; each becomes a setting players can change):
   --health 3 --damage 30 --speed 3.5 --chase 6.5 --where Inside|Outside|Daytime --spawns "All = 20"
-  --power 1 --max 2 --style Hunter|Ambusher|Skittish --line "Was killed by a ..." --tier -1 --description "..."
+  --power 1 --max 2 --style Hunter|Ambusher|Skittish|Neutral --line "Was killed by a ..." --tier -1 --description "..."
 """
 import argparse, os, re, shutil, sys
 
@@ -18,7 +18,7 @@ ap.add_argument("--health", type=int, default=3); ap.add_argument("--damage", ty
 ap.add_argument("--speed", type=float, default=3.5); ap.add_argument("--chase", type=float, default=6.5)
 ap.add_argument("--where", default="Inside", choices=["Inside", "Outside", "Daytime"])
 ap.add_argument("--spawns", default="All = 20"); ap.add_argument("--power", type=float, default=1.0)
-ap.add_argument("--max", type=int, default=2); ap.add_argument("--style", default="Hunter", choices=["Hunter", "Ambusher", "Skittish"])
+ap.add_argument("--max", type=int, default=2); ap.add_argument("--style", default="Hunter", choices=["Hunter", "Ambusher", "Skittish", "Neutral"])
 ap.add_argument("--line", default=None); ap.add_argument("--tier", type=int, default=-1)
 ap.add_argument("--description", default=None)
 a = ap.parse_args()

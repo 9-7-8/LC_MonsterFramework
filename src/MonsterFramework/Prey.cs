@@ -59,7 +59,7 @@ namespace MonsterFramework
         internal static bool IsHunter(EnemyAI e)
         {
             if (e == null || e.isEnemyDead) return false;
-            if (e is MonsterAI m) return m.Type != null && !m.Type.Spec.Prey && m.Type.Damage.Value > 0;
+            if (e is MonsterAI m) return m.Type != null && !m.Type.Spec.Prey && m.Type.Spec.Behaviour != HuntStyle.Neutral && m.Type.Damage.Value > 0;
             return hunters.Contains(e.GetType().Name);
         }
 

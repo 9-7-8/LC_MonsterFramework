@@ -50,7 +50,7 @@ turns it around by itself; `ModelTurn` turns it by hand.
 | `Where` | Inside | Inside, Outside or Daytime. |
 | `Spawns` | `All = 20` | `moon = weight` pairs: All, Vanilla, Modded, a vanilla moon (`Experimentation`) or a modded moon's name. Setting. |
 | `PowerLevel`, `MaxCount` | 1, 2 | Its share of a moon's monster budget, and how many at once. Settings. |
-| `Behaviour` | `HuntStyle.Hunter` | Hunter (roams, chases what it sees), Ambusher (waits still until someone comes close), Skittish (chases, but runs away for 4 s each time it's hurt). |
+| `Behaviour` | `HuntStyle.Hunter` | Hunter (roams, chases what it sees), Ambusher (waits still until someone comes close), Skittish (chases, but runs away for 4 s each time it's hurt), Neutral (leaves everyone alone; goes after whoever hurts it, the latest attacker first; other monsters don't hunt it). |
 | `Mechanic` | null | Its own mechanic: a class deriving from `MonsterMechanic`. |
 | `DeathLine` | "Was killed by a {Name}." | Coroner's line. |
 | `DropTier` | -1 | Extermination Crew drop tier 0 to 4; -1 = from the power level (≤1: 1, ≤2: 2, ≤3: 3, more: 4). |
@@ -75,7 +75,8 @@ One mechanic is made for each monster on every computer. `OnSpawn`, `OnUpdate` (
 `OnOwnerInterval` (five times a second on the owner, after the framework's own decision; return true to steer it yourself),
 `OnHitPlayer(player, ref damage)` (the hit player's computer; return false to cancel), `OnHurt`, `OnDeath`,
 `OnMessage(code, value)`: two numbers a mechanic sends with `Monster.SendToAll(code, value)` (every computer, the sender too)
-or `Monster.SendToServer(code, value)` (the host only).
+or `Monster.SendToServer(code, value)` (the host only), `OnExplosion(distance)` (the owner, after a blast's hits; the game
+doesn't say who caused it).
 
 ### Sounds
 

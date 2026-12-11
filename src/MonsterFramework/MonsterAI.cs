@@ -88,6 +88,7 @@ namespace MonsterFramework
             {
                 case Roam:
                 {
+                    if (spec?.Behaviour == HuntStyle.Neutral) break;   // leaves everyone alone until hurt (HitEnemy)
                     var seen = CheckLineOfSightForPlayer(70f, (int)sight, 2);
                     if (spec?.Behaviour == HuntStyle.Ambusher)
                     {
@@ -195,6 +196,8 @@ namespace MonsterFramework
             if (!IsOwner) return;
             if (enemyHP <= 0) { KillEnemyOnOwnerClient(); return; }
             if (playerWhoHit != null && currentBehaviourStateIndex == Roam) Begin(playerWhoHit);
+            // a neutral monster goes after whoever hurt it last
+            else if (playerWhoHit != null && Type?.Spec.Behaviour == HuntStyle.Neutral && currentBehaviourStateIndex == Chase && targetPlayer != playerWhoHit) { targetPlayer = playerWhoHit; lostSince = Time.time; }
             if (Type?.Spec.Behaviour == HuntStyle.Skittish) { fleeUntil = Time.time + 4f; fleeTo = null; movingTowardsTargetPlayer = false; if (playerWhoHit != null) targetPlayer = playerWhoHit; SwitchToBehaviourState(Flee); }
         }
 
@@ -207,6 +210,27 @@ namespace MonsterFramework
             PlayLocal(Type?.Sounds?.IndexOf(MonsterSounds.Die) ?? -1, (int)(NetworkObjectId % 997));
             try { Mechanic?.OnDeath(); } catch (Exception x) { Plugin.Log.LogWarning($"{Type?.Name}'s mechanic: {x.Message}"); }
             Api.RaiseKilled(this);
+        }
+
+        /// <summary>Owner only: makes it go after this player now, as if it had just spotted them (for mechanics, such as a
+        /// neutral monster blaming a player for a blast). Does nothing to a dead or stunned monster.</summary>
+        public void Provoke(PlayerControllerB player)
+        {
+            if (!IsOwner || isEnemyDead || player == null || !PlayerIsTargetable(player)) return;
+            if (currentBehaviourStateIndex == Chase) { targetPlayer = player; lostSince = Time.time; return; }
+            Begin(player);
+        }
+
+        /// <summary>The frame it was last hurt by an explosion (the game's blast code; owner only), or -1.</summary>
+        public int LastExplosionFrame { get; private set; } = -1;
+
+        /// <summary>The game's blast code (Landmine.SpawnExplosion) calls this on the owner right after the blast's hits.</summary>
+        public override void HitFromExplosion(float distance)
+        {
+            base.HitFromExplosion(distance);
+            LastExplosionFrame = Time.frameCount;
+            if (isEnemyDead) return;
+            try { Mechanic?.OnExplosion(distance); } catch (Exception x) { Plugin.Log.LogWarning($"{Type?.Name}'s mechanic: {x.Message}"); }
         }
 
         public override void OnDestroy()
