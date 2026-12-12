@@ -70,6 +70,9 @@ namespace ViroxDrone
                 Prey = OtherMonstersHunt.Value,        // her spec, a setting: other monsters hunt it the way they hunt players
                 PreyHitEvery = 1f,                     // a hunting monster touching it takes a hit off it each second
             });
+#if DEBUG
+            Tests.DroneTest.StartIfAsked(gameObject);
+#endif
         }
     }
 }
