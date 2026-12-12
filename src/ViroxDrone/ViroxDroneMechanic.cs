@@ -31,7 +31,7 @@ namespace ViroxDrone
 
         float bornAt;
         // owner
-        DeadBodyInfo goal; int goalPlayer = -1; float channelEnd = -1f;
+        DeadBodyInfo goal; int goalPlayer = -1; float channelEnd = -1f, rechannelAt;
         readonly HashSet<DeadBodyInfo> unreachable = new HashSet<DeadBodyInfo>();
         EntranceTeleport door; float nextDoorThought;
         // every computer: looks
@@ -39,6 +39,7 @@ namespace ViroxDrone
         Transform model; Vector3 modelRest;
         readonly List<(Renderer r, int i, Color baseGlow)> glowing = new List<(Renderer, int, Color)>();
         MaterialPropertyBlock block;
+        static bool warnedNoGlow;
         Light light; HDAdditionalLightData lightData; Color glowColour = new Color(0.4f, 1f, 0.7f);
 
         static int Alive() { drones.RemoveAll(d => d == null || d.isEnemyDead); return drones.Count; }
@@ -74,7 +75,7 @@ namespace ViroxDrone
             {
                 if (!Usable(goal) || Alive() >= Plugin.MaxDrones.Value) { Release(); return false; }
                 var at = BodyPos(goal);
-                if (Vector3.Distance(Monster.transform.position, at) < 1.8f) { StartChannel(); return true; }
+                if (Vector3.Distance(Monster.transform.position, at) < 1.8f) { if (Time.time >= rechannelAt) StartChannel(); return true; }
                 if (!Monster.SetDestinationToPosition(at, checkForPath: true)) { unreachable.Add(goal); Release(); return false; }
                 Monster.movingTowardsTargetPlayer = false;   // the body comes before any player it was following
                 return true;
@@ -129,6 +130,9 @@ namespace ViroxDrone
             return n > 0 ? sum / n : b.transform.position;
         }
 
+        /// <summary>Seconds a drone waits before it goes back to a body after a hit or stun broke its channel.</summary>
+        const float Interrupted = 3f;
+
         void StartChannel()
         {
             channelEnd = Time.time + Plugin.ChannelTime.Value;
@@ -140,6 +144,7 @@ namespace ViroxDrone
         void StopChannel()
         {
             channelEnd = -1f;
+            rechannelAt = Time.time + Interrupted;   // without this pause it starts again on its next decision (0.2 s later)
             Monster.SpeedBoost = 1f;
             Monster.SendToAll(ChannelStop, goalPlayer);
         }
@@ -318,12 +323,18 @@ namespace ViroxDrone
                 for (int i = 0; i < mats.Length; i++)
                 {
                     var m = mats[i];
-                    if (m == null || !m.HasProperty("_EmissiveColorMap") || m.GetTexture("_EmissiveColorMap") == null) continue;
-                    glowing.Add((r, i, m.GetColor("_EmissiveColor")));
+                    if (m == null) continue;
+                    // the glow's colour is kept even when the framework turned the glow map off, so the light still matches
                     if (m.HasProperty("_EmissiveColorLDR")) { var c = m.GetColor("_EmissiveColorLDR"); if (c.maxColorComponent > 0.01f) glowColour = c; }
+                    if (!m.HasProperty("_EmissiveColorMap") || m.GetTexture("_EmissiveColorMap") == null) continue;
+                    glowing.Add((r, i, m.GetColor("_EmissiveColor")));
                 }
             }
-            if (glowing.Count == 0) Plugin.Log.LogWarning("The Virox Drone's model has no glowing material: check the bundle's build report (glow.txt)");
+            if (glowing.Count == 0 && !warnedNoGlow)
+            {
+                warnedNoGlow = true;
+                Plugin.Log.LogWarning("The Virox Drone's model isn't glowing (the framework's Glow setting, or no glow map in the bundle: see its build report, glow.txt); only its light shows");
+            }
             if (!Plugin.GlowLight.Value) return;
             try
             {
