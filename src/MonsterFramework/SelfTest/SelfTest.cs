@@ -330,6 +330,23 @@ namespace MonsterFramework
                         yield return LookFrom(x.transform.position, t.Size.y * 0.5f);
                         yield return Picture(MonsterType.Norm(t.Name) + "-alive");
                         Fact($"{t.Name}'s look: {Api.DescribeLook(x)}");
+                        if (Has("--mf-glowcheck"))
+                        {
+                            // HANDOFF glow check step 2: the owner's GlowStrength at 0 should leave the plain textures
+                            var gs = t.Owner?.Config?.Keys.Where(k => k.Key == "GlowStrength").Select(k => t.Owner.Config[k]).FirstOrDefault();
+                            if (gs == null) Fact($"{t.Name}: no GlowStrength setting to turn down");
+                            else
+                            {
+                                var glowWas = gs.BoxedValue;
+                                gs.BoxedValue = 0f;
+                                x.stunNormalizedTimer = 4f;
+                                yield return new WaitForSeconds(1f);
+                                yield return LookFrom(x.transform.position, t.Size.y * 0.5f);
+                                yield return Picture(MonsterType.Norm(t.Name) + "-alive-glow0");
+                                Fact($"{t.Name} with GlowStrength 0: {Api.DescribeLook(x)}");
+                                gs.BoxedValue = glowWas;
+                            }
+                        }
                         x.stunNormalizedTimer = -1f;
                         var p0 = x.transform.position;
                         yield return new WaitForSeconds(3f);
