@@ -124,6 +124,13 @@ Hard-depend on `nine78.monsterframework`. Best-effort stability: documented, may
   sources and `MonsterAI`. Spawns are registered with LethalLib's `Enemies.RegisterEnemy` (with a terminal node and keyword).
   The model is copied in switched on, its Animators and colliders removed, its materials made again on the game's own
   HDRP/Lit (a bundle's copy of the shader can draw magenta), and it's measured to size everything else.
+- **Rig at 1:1 scale** (`Rig.cs`, since 0.1.1): before it's measured, every transform of the model gets scale 1 (same place
+  and facing, bones in their bind pose), the scale goes into copies of its meshes (vertices, normals, tangents, shape keys,
+  in metres) and the bind poses are worked out again, all in double precision. Models converted from glTF/Sketchfab carry
+  their size in nested node and bone scales (raw sizes up to 556,000 units, fitted by a scale of 0.0000045); Unity treats
+  such tiny scales as zero when it inverts a transform, so the graphics card skinned those meshes to a point or to spikes
+  while `BakeMesh` (what the fit measured) still showed a 2.5 m body (render check run 8). A mesh that isn't readable keeps
+  the old path (`MonsterType.ToBindPose`).
 - **AI** (`MonsterAI.cs`, an `EnemyAI`): three states (roam with the game's search routine, chase, flee). The owner decides;
   every computer moves the model. No RPCs of its own: it uses the game's state, hit and kill RPCs, plus one named message
   (`MonsterFramework.Lunge`) so everyone sees a strike, one for sounds (`MonsterFramework.Sound`: event and clip, so
@@ -163,6 +170,13 @@ EverythingCanDie Alternative 1.1.83.
 |---|---|---|
 | 2026-12-10 | Solo, Experimentation: two stand-ins, the Scuttler example and a monster made with `tools/new_monster.py` (an Ambusher) | 63/63; no Monster Framework errors in Blame Finder |
 | 2026-12-10 | LAN, two copies on one PC, with the Scuttler | host 42/42, joiner 5/5 (sees the monsters move, kills one with its hits); only difference one dropped scrap counted at a different moment |
+
+For every other monster's real model the self-test also checks (since 0.1.1): the baked vertices make a solid shape of a
+sensible size standing on the monster's spot; Unity's own box for each skinned part (from the bone matrices it skins with)
+agrees with the baked vertices and no part is squashed to a point; and each portrait is aimed at the drawn mesh's centre
+(near the middle of the screen, most of its box in view, no wall between). Portraits stand back far enough for the box to
+fit, set the game's own camera pitch (`cameraUp`; before, every picture was level) and hide other monsters and loose items
+while they're taken.
 
 Not yet tested: a two-player game by hand; a model made by someone else; outside and daytime monsters on their own moons
 (outside, Modpack Harmonizer holds monsters a mod brings out before 11:00).

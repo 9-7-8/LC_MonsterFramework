@@ -159,7 +159,8 @@ namespace MonsterFramework
             // a model brings no scripts of its own: its animator (if any) and colliders would fight the framework
             foreach (var a in m.GetComponentsInChildren<Animator>(true)) UnityEngine.Object.Destroy(a);
             foreach (var c in m.GetComponentsInChildren<Collider>(true)) UnityEngine.Object.Destroy(c);
-            var upright = ToBindPose(m);
+            // the rig at 1:1 scale with its bones in their bind pose (Rig.cs); ToBindPose only when a mesh isn't readable
+            var upright = Rig.Normalise(m, Spec.Name) ?? ToBindPose(m);
             m.transform.localRotation = Quaternion.Euler(0f, Spec.ModelTurn, 0f) * upright;
             Remake(m);
             int enemies = LayerMask.NameToLayer("Enemies");
