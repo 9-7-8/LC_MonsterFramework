@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.5
+- Metal and smoothness are no longer capped by default (`MaxMetal` and `MaxSmoothness` now default to 1): the 0.1.4 cap
+  washed out models that were right. Set them per monster for a model marked metal all over by mistake.
+- Self-test: compares the screen with and without each monster to check the graphics card draws it where its baked
+  vertices are, and logs each skinned part's root bone.
+
 ## 0.1.4
 - Faces wound against their own normals are turned to match them when a model is loaded (some models from Sketchfab have
   whole parts inside out; they showed their far side only, dark).

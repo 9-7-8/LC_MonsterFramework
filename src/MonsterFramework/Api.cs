@@ -40,11 +40,12 @@ namespace MonsterFramework
         /// <summary>Draws both sides of every face (as HDRP's double-sided materials do). Models from Sketchfab and glTF are
         /// made double-sided and often have faces wound the wrong way, which a one-sided material doesn't draw.</summary>
         public bool DoubleSided = true;
-        /// <summary>The most metal (0 to 1) and smoothness any part of the model gets. The game's rooms are dark and lit by
-        /// flashlights: a metal, smooth surface shows mostly reflections, and a model converted from glTF is often
-        /// marked metal all over where its file meant none (render runs 10-11: the spinosaurus, the priest and the titans
-        /// drawn nearly black or invisible). The game's own monsters are rough and hardly metal.</summary>
-        public float MaxMetal = 0.4f, MaxSmoothness = 0.6f;
+        /// <summary>The most metal (0 to 1) and smoothness any part of the model gets; 1 (the default) leaves the model's own.
+        /// For a model converted from glTF whose metal factor was lost, so it is marked metal all over (the spinosaurus, the
+        /// priest's trousers and the grimhound before tools/prep_model.py kept the factor): such a part shows mostly
+        /// reflections in the game's dark rooms. Capping every model by default washed out models that were right (render
+        /// run 12: the bullet ant and the crabulb's bulb turned pale), so it is a per-monster choice.</summary>
+        public float MaxMetal = 1f, MaxSmoothness = 1f;
         /// <summary>Hits to kill it with a shovel (a shovel hit is 1, a shotgun blast more).</summary>
         public int Health = 3;
         /// <summary>Damage per hit on a player (100 = a full-health player).</summary>
