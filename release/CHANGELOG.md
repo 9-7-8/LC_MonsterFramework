@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.11
+- Self-test portraits: looser rules for a place (five of eight box points in sight, a walk there up to 1.6 times the
+  straight line plus 2 m), five places tried, and a place where part of the model is hidden loses to one where its whole
+  outline shows.
+- tools/prep_model.py logs each mesh's size as exported, to compare with the source before bundling.
+
 ## 0.1.10
 - Self-test: the screen check also measures the model against its own outline on screen (from its drawn vertices), so a
   tall, thin model isn't failed for filling little of its box: it passes at 12% of the box or 30% of the outline.

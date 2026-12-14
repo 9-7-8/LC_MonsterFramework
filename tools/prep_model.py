@@ -191,6 +191,13 @@ for mat in bpy.data.materials:
             save(im, f"{low}_{role}.png")
             done.add((im.name, role))
 
+# each mesh's rest size as exported, in the model's units: compare it with the source file before bundling (render run 18:
+# the ditch dog's bundle had its body 166 x 309 x 32 where the GLB's is 114 x 314 x 88, its eyes exact)
+for o in [o for o in bpy.data.objects if o.type == "MESH"]:
+    xs = [o.matrix_world @ v.co for v in o.data.vertices]
+    if xs:
+        log.append(f"size {o.name}: " + " x ".join(f"{max(c[i] for c in xs) - min(c[i] for c in xs):.3g}" for i in range(3)))
+
 fbx = os.path.join(out, name.replace(" ", "") + ".fbx")
 bpy.ops.export_scene.fbx(filepath=fbx, use_selection=False, add_leaf_bones=False, bake_anim=False,
                          path_mode="STRIP", embed_textures=False, apply_scale_options="FBX_SCALE_ALL")
