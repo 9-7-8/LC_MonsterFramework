@@ -473,17 +473,17 @@ namespace MonsterFramework
                         {
                             if (!UnityEngine.AI.NavMesh.CalculatePath(at, home.position, UnityEngine.AI.NavMesh.AllAreas, path) || path.status != UnityEngine.AI.NavMeshPathStatus.PathComplete) continue;
                             float walk = 0f; for (int k = 1; k < path.corners.Length; k++) walk += Vector3.Distance(path.corners[k - 1], path.corners[k]);
-                            if (walk > 1.6f * Vector3.Distance(at, home.position) + 2f) continue;
+                            if (walk > 1.4f * Vector3.Distance(at, home.position) + 1f) continue;
                         }
                         if (Physics.Linecast(cam, b.center, mask, QueryTriggerInteraction.Ignore)) continue;
                         int clear = 0;
                         for (int c = 0; c < 8; c++)
                         {
-                            var corner = b.center + 0.7f * Vector3.Scale(b.extents, new Vector3((c & 1) == 0 ? -1 : 1, (c & 2) == 0 ? -1 : 1, (c & 4) == 0 ? -1 : 1));
+                            var corner = b.center + 0.85f * Vector3.Scale(b.extents, new Vector3((c & 1) == 0 ? -1 : 1, (c & 2) == 0 ? -1 : 1, (c & 4) == 0 ? -1 : 1));
                             if (!Physics.Linecast(cam, corner, mask, QueryTriggerInteraction.Ignore)) clear++;
                         }
-                        // loosened after render run 18 (21 shots, most of them of dead monsters lying on the floor, met no rule)
-                        if (clear < (strict ? 5 : 3)) continue;
+                        // run 18's rules (loosening them in 0.1.11 let far places behind walls in: render run 19's orb and scaffold)
+                        if (clear < (strict ? 6 : 3)) continue;
                         var dir = at - spot; dir.y = 0f;
                         float broad = dir.sqrMagnitude > 1e-4f ? (Mathf.Abs(dir.normalized.z) * sx + Mathf.Abs(dir.normalized.x) * sz) / sm : 0.5f;
                         float frame = Mathf.Clamp01(1f - Mathf.Abs(Vector3.Distance(at, spot) - dist) / dist);
@@ -491,6 +491,9 @@ namespace MonsterFramework
                     }
                 return found.OrderByDescending(f => f.score).Select(f => f.at).ToList();
             }
+
+            /// <summary>Is anything solid between the camera, where it really is now, and the box's centre.</summary>
+            static bool WallInWay(Bounds b) => Physics.Linecast(Me.gameplayCamera.transform.position, b.center, StartOfRound.Instance.collidersAndRoomMaskAndDefault, QueryTriggerInteraction.Ignore);
 
             IEnumerator StandAt(Vector3 at, Vector3 look)
             {
@@ -541,10 +544,15 @@ namespace MonsterFramework
                     // the best few places tried, each judged by how much of the model really shows on screen (pipes and
                     // railings without colliders block the view as much as walls)
                     Vector3 pick = views[0]; float best = -1f; var tried = new List<string>();
-                    foreach (var at in views.Take(5))
+                    foreach (var at in views.Take(4))
                     {
                         Hold();
                         yield return StandAt(at, b.center);
+                        if (WallInWay(b))
+                        {
+                            tried.Add($"a wall in the way from {Vector3.Distance(at, b.center):0.0} m");
+                            continue;
+                        }
                         yield return Seen(model, b, who, false);
                         // judged by how much of the screen the model covers: the share of its own box favoured edge-on views
                         // of flat models (render run 15: the hell demon a thin line, 12% of a narrow box)
@@ -556,7 +564,13 @@ namespace MonsterFramework
                     }
                     Fact($"{who}: portrait places tried ({views.Count} clear in the same room): " + string.Join(", ", tried));
                     Hold();
-                    yield return StandAt(pick, b.center);
+                    if (best < 0f)
+                    {
+                        Fact($"{who}: every place tried had a wall in the way; from wherever there's a line to it");
+                        yield return LookFrom(new Vector3(b.center.x, floor, b.center.z), Mathf.Max(0.1f, b.center.y - floor), oldDist);
+                        best = float.NegativeInfinity;
+                    }
+                    else yield return StandAt(pick, b.center);
                     var now = Drawn(model);
                     if (now.size != Vector3.zero && Vector3.Distance(now.center, b.center) > 0.3f)
                     {
@@ -568,11 +582,16 @@ namespace MonsterFramework
                     // tried, the 0.1.7 framing (further back, from any clear side) is used
                     yield return Seen(model, b, who, false);
                     float again = seenCover * (0.25f + Mathf.Max(0f, seenShape));
-                    if (again < 0.5f * best)
+                    if (best > 0f && again < 0.5f * best)
                     {
                         Fact($"{who}: from the chosen place it scores {again:0.000} (tried: {best:0.000}); back to the wider framing");
                         Hold();
                         yield return LookFrom(new Vector3(b.center.x, floor, b.center.z), Mathf.Max(0.1f, b.center.y - floor), oldDist);
+                        if (WallInWay(b))
+                        {
+                            Fact($"{who}: the wider framing has a wall in the way; back to the chosen place");
+                            yield return StandAt(pick, b.center);
+                        }
                     }
                 }
                 Hold();
