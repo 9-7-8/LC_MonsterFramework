@@ -44,7 +44,7 @@ turns it around by itself; `ModelTurn` turns it by hand.
 | `Model`, `ModelScale`, `ModelTurn` | | The rigged model (from your bundle); its size sets the hit box, scan node, eye height and navigation size. |
 | `ModelSize` | 0 (off) | Scales the model so its longest side, as drawn, is this many metres (after the rig rebuild and stray parts). |
 | `DoubleSided` | true | Draws both sides of every face (models from Sketchfab/glTF often have faces wound the wrong way). |
-| `MaxMetal`, `MaxSmoothness` | 0.4, 0.6 | The most metal and smoothness any part gets (the game's rooms are dark: metal, smooth surfaces show mostly reflections). |
+| `MaxMetal`, `MaxSmoothness` | 1, 1 (off) | The most metal and smoothness any part gets. For a model marked metal all over by mistake (a glTF metal factor lost in conversion): in the game's dark rooms it shows mostly reflections. |
 | `Health` | 3 | Hits to kill it with a shovel. Setting. |
 | `Damage`, `AttackCooldown` | 30, 1.2 s | Damage per hit on a player (100 = full health). Setting. |
 | `Speed`, `ChaseSpeed` | 3.5, 6.5 | Roaming and chasing speed. Setting (multiplier). |

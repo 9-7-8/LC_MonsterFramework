@@ -291,6 +291,17 @@ namespace MonsterFramework
                     finally { Object.Destroy(bm); }
                 }
                 if (wound.Count > 0) Fact($"{t.Name}: faces wound the way their normals point: " + string.Join(", ", wound) + $"; double-sided materials {t.Spec.DoubleSided}");
+                // each skinned part's root bone against the part itself: the models missing from render run 12's pictures are the
+                // ones whose source file turns its armature node away from its mesh node
+                var roots = new List<string>();
+                foreach (var sk in xm.GetComponentsInChildren<SkinnedMeshRenderer>())
+                {
+                    if (!sk.enabled || sk.sharedMesh == null) continue;
+                    var rb = sk.rootBone;
+                    if (rb == null) { roots.Add($"{sk.name}: none"); continue; }
+                    roots.Add($"{sk.name}: {rb.name} ({Quaternion.Angle(sk.transform.rotation, rb.rotation):0} degrees turned, {Vector3.Distance(sk.transform.position, rb.position):0.00} m away, {(sk.bones.Contains(rb) ? "a bone" : "not a bone")})");
+                }
+                if (roots.Count > 0) Fact($"{t.Name}: root bones: " + string.Join(", ", roots.Take(8)));
             }
 
             /// <summary>What the graphics card really draws, read back from each skinned part's GPU vertex buffer
@@ -413,7 +424,59 @@ namespace MonsterFramework
                 yield return LookFrom(new Vector3(b.center.x, floor, b.center.z), Mathf.Max(0.1f, b.center.y - floor), dist);
                 CheckAim(who, b, asCheck);
                 yield return Picture(name);
+                if (asCheck) yield return Seen(model, b, who);
                 foreach (var r in hidden) if (r != null) r.enabled = true;
+            }
+
+            /// <summary>Does the graphics card really draw the model where its baked vertices say: the screen with the model
+            /// and without it (its renderers switched off for a frame) are compared, and the changed pixels are counted inside
+            /// the box the drawn mesh projects to. Render run 12 passed every check on the CPU (baked vertices, Unity's own
+            /// boxes, the read-back vertex shapes, a clear line of sight) while the titan, the woman titan, the hell demon and
+            /// the empire dragon were nowhere in their pictures.</summary>
+            IEnumerator Seen(Transform model, Bounds b, string who)
+            {
+                var cam = Me.gameplayCamera;
+                float x0 = 1f, x1 = 0f, y0 = 1f, y1 = 0f;
+                for (int i = 0; i < 8; i++)
+                {
+                    var p = cam.WorldToViewportPoint(b.center + Vector3.Scale(b.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1)));
+                    if (p.z <= 0f) continue;
+                    x0 = Mathf.Min(x0, p.x); x1 = Mathf.Max(x1, p.x); y0 = Mathf.Min(y0, p.y); y1 = Mathf.Max(y1, p.y);
+                }
+                x0 = Mathf.Clamp01(x0); x1 = Mathf.Clamp01(x1); y0 = Mathf.Clamp01(y0); y1 = Mathf.Clamp01(y1);
+                var shown = model.GetComponentsInChildren<Renderer>().Where(r => r.enabled).ToList();
+                Texture2D on = null, off = null;
+                yield return new WaitForEndOfFrame();
+                try { on = ScreenCapture.CaptureScreenshotAsTexture(); } catch (Exception ex) { Fact($"{who}: screen capture: {ex.Message}"); }
+                foreach (var r in shown) r.enabled = false;
+                yield return null;
+                yield return new WaitForEndOfFrame();
+                try { off = ScreenCapture.CaptureScreenshotAsTexture(); } catch (Exception ex) { Fact($"{who}: screen capture: {ex.Message}"); }
+                foreach (var r in shown) if (r != null) r.enabled = true;
+                if (on == null || off == null || on.width != off.width || on.height != off.height)
+                {
+                    Fact($"{who}: the screen couldn't be compared with and without the model");
+                    if (on != null) Object.Destroy(on); if (off != null) Object.Destroy(off);
+                    yield break;
+                }
+                var a = on.GetPixels32(); var z = off.GetPixels32(); int w = on.width, h = on.height;
+                int inBox = 0, boxPx = 0, outBox = 0, outPx = 0; double cx = 0, cy = 0; int changed = 0;
+                for (int y = 0; y < h; y += 2)
+                    for (int x = 0; x < w; x += 2)
+                    {
+                        int k = y * w + x;
+                        int d = Mathf.Max(Mathf.Abs(a[k].r - z[k].r), Mathf.Max(Mathf.Abs(a[k].g - z[k].g), Mathf.Abs(a[k].b - z[k].b)));
+                        float u = (x + 0.5f) / w, v = (y + 0.5f) / h;
+                        bool inside = u >= x0 && u <= x1 && v >= y0 && v <= y1;
+                        bool hit = d > 16;
+                        if (inside) { boxPx++; if (hit) inBox++; } else { outPx++; if (hit) outBox++; }
+                        if (hit) { changed++; cx += u; cy += v; }
+                    }
+                Object.Destroy(on); Object.Destroy(off);
+                float fin = boxPx > 0 ? (float)inBox / boxPx : 0f, fout = outPx > 0 ? (float)outBox / outPx : 0f;
+                string where = changed > 0 ? $"changed pixels centred at ({cx / changed:0.00}, {cy / changed:0.00})" : "no pixel changed";
+                Check(fin >= 0.03f, $"{who}: the graphics card draws it where its drawn mesh is (the screen with and without it)",
+                    $"{fin:P0} of the box it should fill ({x0:0.00}-{x1:0.00}, {y0:0.00}-{y1:0.00}) changed, {fout:P1} of the rest; {where}");
             }
 
             IEnumerator Moon(bool lan)

@@ -236,11 +236,19 @@ namespace MonsterFramework
                             mat.SetColor("_EmissiveColor", glow.maxColorComponent > 0.001f ? glow : Color.white);
                         }
                         if (spec.DoubleSided) DoubleSide(mat);
-                        // metal and smoothness capped (a mask map's values are scaled by the remap ranges)
+                        // metal and smoothness capped only when the monster asks (a mask map's values are scaled by the remap
+                        // ranges); left alone by default, as capping every model washed out the right ones (render run 12)
                         float maxMetal = Mathf.Clamp01(spec.MaxMetal), maxSmooth = Mathf.Clamp01(spec.MaxSmoothness);
-                        mat.SetFloat("_MetallicRemapMin", 0f); mat.SetFloat("_MetallicRemapMax", maxMetal);
-                        mat.SetFloat("_SmoothnessRemapMin", 0f); mat.SetFloat("_SmoothnessRemapMax", maxSmooth);
-                        if (mat.GetTexture("_MaskMap") == null) { mat.SetFloat("_Metallic", Mathf.Min(mat.GetFloat("_Metallic"), maxMetal)); mat.SetFloat("_Smoothness", Mathf.Min(mat.GetFloat("_Smoothness"), maxSmooth)); }
+                        if (maxMetal < 1f)
+                        {
+                            mat.SetFloat("_MetallicRemapMin", 0f); mat.SetFloat("_MetallicRemapMax", maxMetal);
+                            if (mat.GetTexture("_MaskMap") == null) mat.SetFloat("_Metallic", Mathf.Min(mat.GetFloat("_Metallic"), maxMetal));
+                        }
+                        if (maxSmooth < 1f)
+                        {
+                            mat.SetFloat("_SmoothnessRemapMin", 0f); mat.SetFloat("_SmoothnessRemapMax", maxSmooth);
+                            if (mat.GetTexture("_MaskMap") == null) mat.SetFloat("_Smoothness", Mathf.Min(mat.GetFloat("_Smoothness"), maxSmooth));
+                        }
                         remade[src] = mat;
                     }
                     mats[i] = mat;
