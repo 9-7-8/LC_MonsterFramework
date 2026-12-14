@@ -46,7 +46,7 @@ turns it around by itself; `ModelTurn` turns it by hand.
 | `DoubleSided` | true | Draws both sides of every face (models from Sketchfab/glTF often have faces wound the wrong way). |
 | `MaxMetal`, `MaxSmoothness` | 1, 1 (off) | The most metal and smoothness any part gets. For a model marked metal all over by mistake (a glTF metal factor lost in conversion): in the game's dark rooms it shows mostly reflections. |
 | `AlphaClip` | true | Cuts parts out where their base picture is see-through (feathers, hair, cloth cards), when at least a tenth of it is. |
-| `HiddenMaterials` | none | Materials not drawn at all, by part of their name (helper shapes that came out solid). |
+| `HiddenMaterials` | none | Materials not drawn at all, by their whole name or its end, case ignored (helper shapes that came out solid). |
 | `Health` | 3 | Hits to kill it with a shovel. Setting. |
 | `Damage`, `AttackCooldown` | 30, 1.2 s | Damage per hit on a player (100 = full health). Setting. |
 | `Speed`, `ChaseSpeed` | 3.5, 6.5 | Roaming and chasing speed. Setting (multiplier). |

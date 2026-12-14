@@ -441,7 +441,7 @@ namespace MonsterFramework
                 var found = new List<(Vector3 at, float score)>();
                 UnityEngine.AI.NavMesh.SamplePosition(spot, out var home, 3f, UnityEngine.AI.NavMesh.AllAreas);
                 var path = new UnityEngine.AI.NavMeshPath();
-                foreach (var d in new[] { dist, dist * 0.8f, dist * 0.6f, dist * 0.45f })
+                foreach (var d in new[] { dist, dist * 1.2f, dist * 0.8f, dist * 0.6f })
                     for (int i = 0; i < 16; i++)
                     {
                         var want = spot + Quaternion.Euler(0f, i * 22.5f, 0f) * Vector3.forward * d;
@@ -464,7 +464,7 @@ namespace MonsterFramework
                         if (clear < 6) continue;
                         var dir = at - spot; dir.y = 0f;
                         float broad = dir.sqrMagnitude > 1e-4f ? (Mathf.Abs(dir.normalized.z) * sx + Mathf.Abs(dir.normalized.x) * sz) / sm : 0.5f;
-                        float frame = Mathf.Clamp01(Vector3.Distance(at, spot) / dist);
+                        float frame = Mathf.Clamp01(1f - Mathf.Abs(Vector3.Distance(at, spot) - dist) / dist);
                         found.Add((at, (0.3f + broad) * (0.3f + frame) * (clear / 8f)));
                     }
                 return found.OrderByDescending(f => f.score).Select(f => f.at).ToList();
@@ -484,8 +484,12 @@ namespace MonsterFramework
                 var b = Drawn(model);
                 if (b.size == Vector3.zero) b = new Bounds(keep.transform.position + Vector3.up * 0.5f, Vector3.one);
                 var hidden = HideOthers(keep, b.center);
-                float half = Mathf.Max(10f, Me.gameplayCamera.fieldOfView * 0.5f) * Mathf.Deg2Rad;
-                float dist = Mathf.Clamp(b.extents.magnitude / Mathf.Tan(half) * 1.15f, 2.5f, 8f);
+                // as close as frames the box from its broad side: its height in the screen's height, its width in the screen's
+                // width, plus half its depth (the whole box's diagonal, at least 2.5 m, left the titans small in run 15)
+                var c0 = Me.gameplayCamera;
+                float vt = Mathf.Tan(Mathf.Max(10f, c0.fieldOfView * 0.5f) * Mathf.Deg2Rad), ht = vt * Mathf.Max(0.5f, c0.aspect);
+                float wide = Mathf.Max(b.extents.x, b.extents.z), deep = Mathf.Min(b.extents.x, b.extents.z);
+                float dist = Mathf.Clamp(Mathf.Max(b.extents.y / vt, wide / ht) * 1.15f + deep, 1.5f, 8f);
                 float floor = keep.transform.position.y;
                 var views = Views(b, floor, dist);
                 if (views.Count == 0)
@@ -503,8 +507,10 @@ namespace MonsterFramework
                     {
                         yield return StandAt(at, b.center);
                         yield return Seen(model, b, who, false);
-                        tried.Add($"{seenShare:P0} from {Vector3.Distance(at, b.center):0.0} m");
-                        if (seenShare > best) { best = seenShare; pick = at; }
+                        // judged by how much of the screen the model covers: the share of its own box favoured edge-on views
+                        // of flat models (render run 15: the hell demon a thin line, 12% of a narrow box)
+                        tried.Add($"{seenCover:P1} of the screen ({seenShare:P0} of its box) from {Vector3.Distance(at, b.center):0.0} m");
+                        if (seenCover > best) { best = seenCover; pick = at; }
                     }
                     Fact($"{who}: portrait places tried ({views.Count} clear in the same room): " + string.Join(", ", tried));
                     yield return StandAt(pick, b.center);
@@ -520,10 +526,10 @@ namespace MonsterFramework
             /// the box the drawn mesh projects to. Render run 12 passed every check on the CPU (baked vertices, Unity's own
             /// boxes, the read-back vertex shapes, a clear line of sight) while the titan, the woman titan, the hell demon and
             /// the empire dragon were nowhere in their pictures.</summary>
-            static float seenShare;
+            static float seenShare, seenCover;
             IEnumerator Seen(Transform model, Bounds b, string who, bool report = true)
             {
-                seenShare = -1f;
+                seenShare = -1f; seenCover = -1f;
                 var cam = Me.gameplayCamera;
                 float x0 = 1f, x1 = 0f, y0 = 1f, y1 = 0f;
                 for (int i = 0; i < 8; i++)
@@ -563,7 +569,7 @@ namespace MonsterFramework
                     }
                 Object.Destroy(on); Object.Destroy(off);
                 float fin = boxPx > 0 ? (float)inBox / boxPx : 0f, fout = outPx > 0 ? (float)outBox / outPx : 0f;
-                seenShare = fin;
+                seenShare = fin; seenCover = boxPx + outPx > 0 ? (float)inBox / (boxPx + outPx) : 0f;
                 if (!report) yield break;
                 string where = changed > 0 ? $"changed pixels centred at ({cx / changed:0.00}, {cy / changed:0.00})" : "no pixel changed";
                 // render run 13: models drawn well changed 13-32% of their box; ones hard to make out 4-11%
