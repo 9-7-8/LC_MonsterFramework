@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using BepInEx;
@@ -137,17 +138,22 @@ namespace MonsterFramework
                 yield return LookFrom(new Vector3(c.x, floor, c.z), Mathf.Max(0.1f, c.y - floor));
             }
 
-            /// <summary>Stands about 3 m from a spot, on the side it's open towards, with the helmet light on, and looks at it.</summary>
-            static IEnumerator LookFrom(Vector3 spot, float up)
+            /// <summary>Stands about <paramref name="dist"/> m from a spot (closer if nothing is open that far), on the side
+            /// it's open towards, with the helmet light on, and looks at it.</summary>
+            static IEnumerator LookFrom(Vector3 spot, float up, float dist = 3f)
             {
-                Vector3 best = spot + Vector3.back * 3f; float bestScore = -1f;
-                for (int i = 0; i < 12; i++)
+                Vector3 best = spot + Vector3.back * dist; float bestScore = -1f;
+                foreach (var d in new[] { dist, dist * 0.75f, dist * 0.5f })
                 {
-                    var want = spot + Quaternion.Euler(0f, i * 30f, 0f) * Vector3.forward * 3f;
-                    if (!UnityEngine.AI.NavMesh.SamplePosition(want, out var nh, 1f, UnityEngine.AI.NavMesh.AllAreas)) continue;
-                    if (Physics.Linecast(nh.position + Vector3.up * 1.6f, spot + Vector3.up * up, StartOfRound.Instance.collidersAndRoomMaskAndDefault)) continue;
-                    float score = Vector3.Distance(nh.position, spot);
-                    if (score > bestScore) { bestScore = score; best = nh.position; }
+                    for (int i = 0; i < 12; i++)
+                    {
+                        var want = spot + Quaternion.Euler(0f, i * 30f, 0f) * Vector3.forward * d;
+                        if (!UnityEngine.AI.NavMesh.SamplePosition(want, out var nh, 1f, UnityEngine.AI.NavMesh.AllAreas)) continue;
+                        if (Physics.Linecast(nh.position + Vector3.up * 1.6f, spot + Vector3.up * up, StartOfRound.Instance.collidersAndRoomMaskAndDefault)) continue;
+                        float score = Vector3.Distance(nh.position, spot);
+                        if (score > bestScore) { bestScore = score; best = nh.position; }
+                    }
+                    if (bestScore > 0f) break;
                 }
                 Me.TeleportPlayer(best);
                 Lamp();
@@ -171,8 +177,113 @@ namespace MonsterFramework
             static void Face(Vector3 at)
             {
                 var to = at - Me.gameplayCamera.transform.position;
-                Me.transform.rotation = Quaternion.LookRotation(new Vector3(to.x, 0f, to.z));
-                Me.gameplayCamera.transform.localRotation = Quaternion.Euler(Mathf.Atan2(-to.y, new Vector2(to.x, to.z).magnitude) * Mathf.Rad2Deg, 0f, 0f);
+                if (new Vector2(to.x, to.z).sqrMagnitude > 0.0001f) Me.transform.rotation = Quaternion.LookRotation(new Vector3(to.x, 0f, to.z));
+                float pitch = Mathf.Clamp(Mathf.Atan2(-to.y, new Vector2(to.x, to.z).magnitude) * Mathf.Rad2Deg, -80f, 80f);
+                // the game sets the camera's pitch from cameraUp every frame (PlayerControllerB.CalculateNormalLookingInput),
+                // so a pitch set on the camera alone was gone by the picture: every shot was level (render run 8)
+                Me.cameraUp = pitch;
+                Me.gameplayCamera.transform.localRotation = Quaternion.Euler(pitch, 0f, 0f);
+            }
+
+            /// <summary>Where a model is really drawn, in world space: every skinned vertex as its bones pose it now (BakeMesh)
+            /// and every plain mesh's vertices (zero size if none). <paramref name="parts"/> gets each renderer's own box and,
+            /// for a skinned one, the size of its bind-pose mesh.</summary>
+            static Bounds Drawn(Transform model, List<(Renderer r, Bounds baked, float bind)> parts = null)
+            {
+                bool any = false; var all = new Bounds();
+                foreach (var r in model.GetComponentsInChildren<Renderer>())
+                {
+                    Vector3[] v = null; float bind = 0f; var to = r.transform.localToWorldMatrix;
+                    if (r is SkinnedMeshRenderer sk && sk.sharedMesh != null)
+                    {
+                        var baked = new Mesh();
+                        try { sk.BakeMesh(baked, true); v = baked.vertices; } catch (Exception x) { Fact($"baking {r.name}: {x.Message}"); }
+                        Object.Destroy(baked);
+                        bind = to.MultiplyVector(sk.sharedMesh.bounds.size).magnitude;
+                    }
+                    else if (!(r is SkinnedMeshRenderer))
+                    {
+                        var mesh = r.GetComponent<MeshFilter>()?.sharedMesh;
+                        if (mesh != null && mesh.isReadable) v = mesh.vertices;
+                    }
+                    if (v == null || v.Length == 0) continue;
+                    var b = new Bounds(to.MultiplyPoint3x4(v[0]), Vector3.zero);
+                    for (int i = 1; i < v.Length; i++) b.Encapsulate(to.MultiplyPoint3x4(v[i]));
+                    parts?.Add((r, b, bind));
+                    if (!any) { all = b; any = true; } else all.Encapsulate(b);
+                }
+                return all;
+            }
+
+            /// <summary>The checks run 8 lacked (270 of 271 passed while most models weren't drawn): the baked vertices make a
+            /// solid shape on the monster's spot, and Unity's own box for each skinned part (worked out from the bone matrices
+            /// it skins with on the graphics card) agrees with the baked vertices, with no part squashed to a point.</summary>
+            static void CheckDrawn(MonsterType t, EnemyAI x, Transform xm)
+            {
+                var parts = new List<(Renderer r, Bounds baked, float bind)>();
+                var b = Drawn(xm, parts);
+                float big = Mathf.Max(b.size.x, Mathf.Max(b.size.y, b.size.z));
+                Check(!float.IsNaN(big) && big >= 0.3f && big <= 8f && b.size.y >= 0.1f, $"{t.Name}: its drawn mesh is a solid, sensible size", $"baked vertices span {b.size}");
+                var off = b.center - x.transform.position; float side = new Vector2(off.x, off.z).magnitude, bottom = b.min.y - x.transform.position.y;
+                Check(side <= Mathf.Max(1f, 0.75f * Mathf.Max(b.size.x, b.size.z)) && bottom > -0.6f && bottom < 1.5f, $"{t.Name}: its drawn mesh stands on the monster's spot", $"centre {side:0.00} m to the side, bottom {bottom:0.00} m above its feet");
+                var bad = new List<string>(); int skinned = 0;
+                foreach (var (r, baked, bind) in parts)
+                {
+                    if (!(r is SkinnedMeshRenderer)) continue;
+                    skinned++;
+                    var u = r.bounds;
+                    float s = Mathf.Max(baked.size.magnitude, 0.05f), d = Vector3.Distance(u.center, baked.center);
+                    float ratio = (u.size.magnitude + 0.01f) / (baked.size.magnitude + 0.01f);
+                    if (d > 0.25f * s + 0.05f || ratio > 2.5f || ratio < 0.4f) bad.Add($"{r.name}: Unity's box {u.center} size {u.size}, baked {baked.center} size {baked.size}");
+                    else if (bind > 0.05f && baked.size.magnitude < 0.2f * bind) bad.Add($"{r.name}: squashed to {baked.size.magnitude:0.000} m (bind pose {bind:0.00} m)");
+                }
+                Check(bad.Count == 0, $"{t.Name}: every skinned part is drawn where its bones say, none squashed", bad.Count == 0 ? $"{skinned} skinned parts" : string.Join("; ", bad.Take(3)) + (bad.Count > 3 ? $" (+{bad.Count - 3} more)" : ""));
+            }
+
+            /// <summary>Is the camera aimed at the drawn mesh: its centre near the middle of the screen, most of its box in
+            /// view, and no wall in between.</summary>
+            static void CheckAim(string who, Bounds b, bool asCheck)
+            {
+                var cam = Me.gameplayCamera;
+                var vp = cam.WorldToViewportPoint(b.center);
+                int inView = 0;
+                for (int i = 0; i < 8; i++)
+                {
+                    var p = cam.WorldToViewportPoint(b.center + Vector3.Scale(b.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1)));
+                    if (p.z > 0f && p.x >= 0f && p.x <= 1f && p.y >= 0f && p.y <= 1f) inView++;
+                }
+                bool blocked = Physics.Linecast(cam.transform.position, b.center, StartOfRound.Instance.collidersAndRoomMaskAndDefault);
+                bool ok = vp.z > 0.3f && Mathf.Abs(vp.x - 0.5f) < 0.2f && Mathf.Abs(vp.y - 0.5f) < 0.2f && inView >= 4 && !blocked;
+                string d = $"centre at ({vp.x:0.00}, {vp.y:0.00}) of the screen, {vp.z:0.0} m away, {inView}/8 corners in view{(blocked ? ", a wall in the way" : "")}";
+                if (asCheck) Check(ok, $"{who}: the picture is aimed at its drawn mesh", d); else Fact($"{who} picture aim: {d}");
+            }
+
+            /// <summary>Switches off the renderers of every other monster and of loose items near the shot (earlier test
+            /// monsters and their bodies pile up on the same spot: one hid the spotmini in run 8). Returns them, to switch back.</summary>
+            static List<Renderer> HideOthers(GameObject keep, Vector3 near)
+            {
+                var hidden = new List<Renderer>();
+                void Off(Component c) { foreach (var r in c.GetComponentsInChildren<Renderer>()) if (r.enabled) { r.enabled = false; hidden.Add(r); } }
+                foreach (var e in Object.FindObjectsOfType<EnemyAI>()) if (e != null && e.gameObject != keep) Off(e);
+                foreach (var g in Object.FindObjectsOfType<GrabbableObject>())
+                    if (g != null && g.gameObject != keep && !g.isHeld && Vector3.Distance(g.transform.position, near) < 12f) Off(g);
+                return hidden;
+            }
+
+            /// <summary>A picture of one thing alone: others hidden, the camera far enough back for its drawn box to fit and
+            /// aimed at that box's centre (not the monster's spot), then the aim checked.</summary>
+            IEnumerator Shot(GameObject keep, Transform model, string name, string who, bool asCheck)
+            {
+                var b = Drawn(model);
+                if (b.size == Vector3.zero) b = new Bounds(keep.transform.position + Vector3.up * 0.5f, Vector3.one);
+                var hidden = HideOthers(keep, b.center);
+                float half = Mathf.Max(10f, Me.gameplayCamera.fieldOfView * 0.5f) * Mathf.Deg2Rad;
+                float dist = Mathf.Clamp(b.extents.magnitude / Mathf.Tan(half) * 1.15f, 2.5f, 8f);
+                float floor = keep.transform.position.y;
+                yield return LookFrom(new Vector3(b.center.x, floor, b.center.z), Mathf.Max(0.1f, b.center.y - floor), dist);
+                CheckAim(who, b, asCheck);
+                yield return Picture(name);
+                foreach (var r in hidden) if (r != null) r.enabled = true;
             }
 
             IEnumerator Moon(bool lan)
@@ -327,8 +438,8 @@ namespace MonsterFramework
                         Check(x.MaxHealth == t.Health.Value && x.Mechanic != null == (t.Spec.Mechanic != null), $"{t.Name}: health and mechanic", $"{x.MaxHealth}, mechanic {x.Mechanic?.GetType().Name ?? "none"}");
                         Check(!Hooks.EcdaHandles(x) && (!Hooks.HunterPresent || Hooks.HunterCounts(x)), $"{t.Name}: hooked up (EverythingCanDie leaves it alone, Extermination Crew counts it)");
                         x.stunNormalizedTimer = 4f;   // holds still for its portrait
-                        yield return LookFrom(x.transform.position, t.Size.y * 0.5f);
-                        yield return Picture(MonsterType.Norm(t.Name) + "-alive");
+                        if (xm != null) CheckDrawn(t, x, xm);
+                        yield return Shot(x.gameObject, xm != null ? xm : x.transform, MonsterType.Norm(t.Name) + "-alive", t.Name, true);
                         Fact($"{t.Name}'s look: {Api.DescribeLook(x)}");
                         if (Has("--mf-glowcheck"))
                         {
@@ -341,8 +452,7 @@ namespace MonsterFramework
                                 gs.BoxedValue = 0f;
                                 x.stunNormalizedTimer = 4f;
                                 yield return new WaitForSeconds(1f);
-                                yield return LookFrom(x.transform.position, t.Size.y * 0.5f);
-                                yield return Picture(MonsterType.Norm(t.Name) + "-alive-glow0");
+                                yield return Shot(x.gameObject, xm != null ? xm : x.transform, MonsterType.Norm(t.Name) + "-alive-glow0", t.Name + " (glow 0)", false);
                                 Fact($"{t.Name} with GlowStrength 0: {Api.DescribeLook(x)}");
                                 gs.BoxedValue = glowWas;
                             }
@@ -355,14 +465,13 @@ namespace MonsterFramework
                         yield return Until(() => x.isEnemyDead, 3f);
                         Check(x.isEnemyDead, $"{t.Name}: dies");
                         yield return new WaitForSeconds(1.2f);
-                        yield return LookAtModel(x);
-                        yield return Picture(MonsterType.Norm(t.Name) + "-dead");
+                        yield return Shot(x.gameObject, xm != null ? xm : x.transform, MonsterType.Norm(t.Name) + "-dead", t.Name + " (dead)", false);
                         if (Hooks.HunterPresent)
                         {
                             GrabbableObject body = null; var at = x.transform.position;
                             yield return Until(() => (body = Object.FindObjectsOfType<GrabbableObject>().FirstOrDefault(g => g.itemProperties.itemName.Contains(t.Name) && Vector3.Distance(g.transform.position, at) < 6f)) != null, 9f);
                             Check(body != null, $"{t.Name}: leaves a body", body?.itemProperties.itemName ?? "none");
-                            if (body != null) { yield return LookFrom(body.transform.position, 0.2f); yield return Picture(MonsterType.Norm(t.Name) + "-body"); }
+                            if (body != null) yield return Shot(body.gameObject, body.transform, MonsterType.Norm(t.Name) + "-body", t.Name + " (body)", false);
                         }
                     }
                 if (lan) { var h2 = Spawn(Hunter, 9f); Fact("lan: a hunter for the joiner to watch, " + (h2 != null)); yield return new WaitForSeconds(20f); }
