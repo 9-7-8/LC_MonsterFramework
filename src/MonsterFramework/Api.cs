@@ -33,6 +33,13 @@ namespace MonsterFramework
         public float ModelTurn = 0f;
         /// <summary>Scales the model.</summary>
         public float ModelScale = 1f;
+        /// <summary>If above 0: the model is scaled so its longest side, as drawn, is this many metres (after
+        /// <see cref="ModelScale"/>, the rig rebuild and any stray parts are switched off). Better than working a scale out
+        /// from the file's own size, which stray parts and nested node scales can make meaningless.</summary>
+        public float ModelSize = 0f;
+        /// <summary>Draws both sides of every face (as HDRP's double-sided materials do). Models from Sketchfab and glTF are
+        /// made double-sided and often have faces wound the wrong way, which a one-sided material doesn't draw.</summary>
+        public bool DoubleSided = true;
         /// <summary>Hits to kill it with a shovel (a shovel hit is 1, a shotgun blast more).</summary>
         public int Health = 3;
         /// <summary>Damage per hit on a player (100 = a full-health player).</summary>

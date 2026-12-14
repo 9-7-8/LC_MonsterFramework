@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace MonsterFramework
@@ -29,12 +30,26 @@ namespace MonsterFramework
             if (head != null) headRest = head.localRotation;
         }
 
-        /// <summary>The model's head bone: the first named like "head", else "skull", else "neck".</summary>
+        /// <summary>The model's head bone: the first named like "head", else "skull", else "neck"; a bone that moves vertices
+        /// first (a rig's mechanism bones, MCH-HEAD in Rigify, sit away from the head: render run 10, the hell demon).</summary>
         internal static Transform FindHead(Transform root)
         {
             var all = root.GetComponentsInChildren<Transform>(true);
-            foreach (var h in HeadNames)
-                foreach (var t in all) if (t != root && t.name.ToLowerInvariant().Contains(h) && t.childCount <= 4) return t;
+            var weighted = new HashSet<Transform>();
+            foreach (var sk in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                if (sk.sharedMesh == null || !sk.sharedMesh.isReadable) continue;
+                var bs = sk.bones;
+                foreach (var w in sk.sharedMesh.boneWeights)
+                {
+                    if (w.weight0 > 0f && w.boneIndex0 < bs.Length) weighted.Add(bs[w.boneIndex0]);
+                    if (w.weight1 > 0f && w.boneIndex1 < bs.Length) weighted.Add(bs[w.boneIndex1]);
+                }
+            }
+            foreach (bool needWeight in new[] { true, false })
+                foreach (var h in HeadNames)
+                    foreach (var t in all)
+                        if (t != root && t.name.ToLowerInvariant().Contains(h) && t.childCount <= 4 && (!needWeight || weighted.Contains(t))) return t;
             return null;
         }
 

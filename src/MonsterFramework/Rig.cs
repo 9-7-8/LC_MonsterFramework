@@ -17,8 +17,11 @@ namespace MonsterFramework
     /// every bone matrix times its bind pose is then the renderer's own matrix, so what is drawn is exactly the baked mesh.</para></summary>
     internal static class Rig
     {
-        /// <summary>A part more than this many times the size of the model's main part is switched off as a stray.</summary>
-        const float StrayFactor = 8f;
+        /// <summary>A part more than this many times the skeleton's size, or this many skeleton sizes from the bones it hangs
+        /// on, is switched off as a stray.</summary>
+        const float StraySize = 4f, StrayAway = 2f;
+        /// <summary>A bone fit worse than this means the file's pose isn't the bind pose turned.</summary>
+        const float PoorFit = 1.0f;
 
         /// <summary>A 3x4 affine matrix in doubles (row-major).</summary>
         sealed class Aff
@@ -151,6 +154,23 @@ namespace MonsterFramework
                 return null;
             }
 
+            // the bones that really move vertices (weight above zero), and which bones each skinned part hangs on: control,
+            // helper and root bones that move nothing can sit anywhere (the spinosaurus' root bone 52 m from its body) and
+            // threw the upright fit off (render run 10: fits of 1.4 to 1.9 for the titan, priest, scorpion, spino and lurker;
+            // with weighted bones only, the source GLBs fit at 0.04 to 0.44)
+            var weighted = new HashSet<Transform>();
+            var partBones = new Dictionary<Renderer, HashSet<Transform>>();
+            foreach (var sk in skins)
+            {
+                var own = new HashSet<Transform>(); var bs = sk.bones;
+                foreach (var w in sk.sharedMesh.boneWeights)
+                {
+                    void Add(int i, float wt) { if (wt > 0f && i >= 0 && i < bs.Length && bs[i] != null) own.Add(bs[i]); }
+                    Add(w.boneIndex0, w.weight0); Add(w.boneIndex1, w.weight1); Add(w.boneIndex2, w.weight2); Add(w.boneIndex3, w.weight3);
+                }
+                partBones[sk] = own; weighted.UnionWith(own);
+            }
+
             // where everything is now (the file's pose), in the model holder's space, including the model's own scale
             var old = new Dictionary<Transform, Aff>();
             foreach (var t in order) old[t] = (t == root ? Aff.Trs(Vector3.zero, Quaternion.identity, Vector3.one) : old[t.parent]) * Aff.Trs(t.localPosition, t.localRotation, t.localScale);
@@ -220,21 +240,36 @@ namespace MonsterFramework
                 meshes++;
             }
 
-            // a part many times the size of the model's main part (the one with most vertices) is a stray in the file (render
-            // run 9: the lurker's 232-vertex Object_15 is 929 units wide, its 3,360-vertex body 15, the same in the source
-            // GLB): it is switched off, or the fit shrinks the real body to a few centimetres
-            var main = parts.Where(p => p.r.enabled).OrderByDescending(p => p.m.vertexCount).FirstOrDefault();
-            if (main.m != null && parts.Count > 1)
+            // a part far bigger than the skeleton, or far from the bones it hangs on, is a stray in the file (render runs 9-10:
+            // the lurker's Object_15 is 929 units wide and centred 1,800 units below its bones, which span 3; its Object_19
+            // sits 180 units from its bones; the body, 15 units on bones spanning 7, is the real thing): it is switched off,
+            // or the fit shrinks the real body to a few centimetres
+            var wb = weighted.Where(neu.ContainsKey).Select(t => neu[t].Pos).ToList();
+            if (wb.Count >= 2)
             {
-                float mainSize = main.m.bounds.size.magnitude;
+                var sb = new Bounds(wb[0], Vector3.zero); foreach (var q in wb) sb.Encapsulate(q);
+                float skel = sb.size.magnitude;
+                var biggest = parts.OrderByDescending(p => p.m.vertexCount).First().r;
                 foreach (var (r, mesh) in parts)
                 {
-                    if (r == main.r || !r.enabled || mainSize <= 0f) continue;
-                    float size = mesh.bounds.size.magnitude;
-                    if (size > StrayFactor * mainSize && mesh.vertexCount < main.m.vertexCount)
+                    if (!r.enabled || skel < 1e-6f) continue;
+                    var fr = Frame(r.transform);
+                    var centre = fr.Point(mesh.bounds.center); float size = mesh.bounds.size.magnitude;
+                    Vector3 anchor;
+                    if (partBones.TryGetValue(r, out var own) && own.Count > 0) { anchor = Vector3.zero; foreach (var t in own) anchor += neu[t].Pos; anchor /= own.Count; }
+                    else
+                    {
+                        var up = r.transform.parent; while (up != null && !weighted.Contains(up)) up = up.parent;
+                        if (up == null) continue;   // a plain part not on the skeleton: nothing to compare with
+                        anchor = neu[up].Pos;
+                    }
+                    float away = (centre - anchor).magnitude;
+                    if ((size > StraySize * skel || away > StrayAway * skel) && r == biggest)
+                        Plugin.Log.LogWarning($"{who}: its biggest part {r.name} is {size / skel:0.#} times the skeleton's size and {away / skel:0.#} skeleton sizes from its bones; kept, as the model's main part");
+                    else if (size > StraySize * skel || away > StrayAway * skel)
                     {
                         r.enabled = false;
-                        Plugin.Log.LogWarning($"{who}: part {r.name} ({mesh.vertexCount} vertices, {size:G3} m) is {size / mainSize:0} times the size of its main part {main.r.name} ({main.m.vertexCount} vertices, {mainSize:G3} m), so it was switched off (drop it from the model, or give the monster a smaller one)");
+                        Plugin.Log.LogWarning($"{who}: part {r.name} ({mesh.vertexCount} vertices) is {size / skel:0.#} times the skeleton's size and {away / skel:0.#} skeleton sizes from the bones it hangs on, so it was switched off as a stray (drop it from the model)");
                     }
                 }
             }
@@ -246,9 +281,11 @@ namespace MonsterFramework
             // ditch dog and the prowler stood on their tails)
             var turn = Quaternion.identity;
             string turnNote = "";
-            if (want.Count >= 3)
+            var fitBones = want.Keys.Where(weighted.Contains).ToList();
+            if (fitBones.Count < 3) fitBones = want.Keys.ToList();
+            if (fitBones.Count >= 3)
             {
-                var bones = want.Keys.ToList();
+                var bones = fitBones;
                 var was = bones.Select(t => old[t].Pos).ToList(); var now = bones.Select(t => neu[t].Pos).ToList();
                 List<Vector3> Norm(List<Vector3> ps)
                 {
@@ -268,7 +305,30 @@ namespace MonsterFramework
                         double e = Cost(q);
                         if (e < best - 1e-6) { best = e; turn = q; }
                     }
-                turnNote = $"; turned {turn.eulerAngles.x:0}/{turn.eulerAngles.y:0}/{turn.eulerAngles.z:0} to stand as the file's pose did (bone fit {best:0.00}, unturned {none:0.00}; 0 = exact, 2 = unrelated)";
+                string how = $"{bones.Count} weighted bones";
+                if (best > PoorFit)
+                {
+                    // the file's pose isn't the bind pose turned (an animation frame far from it): stand the skeleton's line
+                    // (top weighted bone to head) the way the file had it, as before 0.1.2
+                    turn = Quaternion.identity; how = "the file's pose doesn't match, so by the top-bone-to-head line";
+                    int Depth(Transform t) { int d = 0; while (t != null) { d++; t = t.parent; } return d; }
+                    var top = bones.OrderBy(Depth).First();
+                    var head = Motion.FindHead(root);
+                    var refBone = head != null && neu.ContainsKey(head) ? head : bones.OrderByDescending(t => (old[t].Pos - old[top].Pos).sqrMagnitude).First();
+                    var was1 = old[refBone].Pos - old[top].Pos; var now1 = neu[refBone].Pos - neu[top].Pos;
+                    if (refBone != top && was1.sqrMagnitude > 1e-12f && now1.sqrMagnitude > 1e-12f)
+                    {
+                        var q = Quaternion.FromToRotation(now1, was1);
+                        Vector3 Snap(Vector3 v)
+                        {
+                            var ab = new Vector3(Mathf.Abs(v.x), Mathf.Abs(v.y), Mathf.Abs(v.z));
+                            return ab.x >= ab.y && ab.x >= ab.z ? new Vector3(Mathf.Sign(v.x), 0, 0) : ab.y >= ab.z ? new Vector3(0, Mathf.Sign(v.y), 0) : new Vector3(0, 0, Mathf.Sign(v.z));
+                        }
+                        var f1 = Snap(q * Vector3.forward); var u1 = Snap(q * Vector3.up);
+                        if (Mathf.Abs(Vector3.Dot(f1, u1)) < 0.5f) turn = Quaternion.LookRotation(f1, u1);
+                    }
+                }
+                turnNote = $"; turned {turn.eulerAngles.x:0}/{turn.eulerAngles.y:0}/{turn.eulerAngles.z:0} to stand as the file's pose did ({how}; bone fit {best:0.00}, unturned {none:0.00}; 0 = exact, 2 = unrelated)";
             }
 
             // last, the transforms themselves (parents first)

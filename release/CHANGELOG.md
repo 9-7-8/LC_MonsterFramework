@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.3
+- Models stand up by the bones that really move their vertices. Control, helper and root bones (which can sit metres away)
+  threw the upright fit off, so some models lay flat or stood on end. When the file's pose isn't the bind pose turned, the
+  model is stood up by its top-bone-to-head line instead.
+- Stray parts are judged against the skeleton: a part far bigger than the skeleton, or far from the bones it hangs on, is
+  switched off (never the biggest part). The 0.1.2 rule (the part with most vertices is the body) switched off real bodies.
+- New spec fields: `ModelSize` (scale the model so its longest side is this many metres, measured after the rig rebuild) and
+  `DoubleSided` (on by default: both sides of every face are drawn, as the game's own double-sided materials do; models from
+  Sketchfab/glTF are double-sided and often have faces wound the wrong way).
+- The head bone is looked for among bones that move vertices first (Rigify's MCH-HEAD sits away from the head).
+- A warning when a model is drawn smaller than 0.3 m.
+- tools/prep_model.py: a glTF material's metallic and roughness factors are multiplied into its metal/roughness picture (a
+  metallicFactor of 0 over a picture whose blue is 1 made whole models metal, drawn nearly black in the game's dark rooms).
+
 ## 0.1.2
 - Skinned models are drawn with four bone weights a vertex. The game skins with two (its quality setting), while the fit and
   checks measured with the mesh's four, so models whose vertices are spread over several bones could be drawn torn, thin or

@@ -240,15 +240,57 @@ namespace MonsterFramework
                 }
                 Check(bad.Count == 0, $"{t.Name}: every skinned part is drawn where its bones say, none squashed", bad.Count == 0 ? $"{skinned} skinned parts" : string.Join("; ", bad.Take(3)) + (bad.Count > 3 ? $" (+{bad.Count - 3} more)" : ""));
 
-                // the main part (most vertices) is the body: it must make up a good share of the drawn size, or the fit was
-                // set by something else (render run 9: the lurker's body was 2 cm, a stray part 1.3 m, all checks passed)
-                int Verts(Renderer r) => r is SkinnedMeshRenderer s2 ? (s2.sharedMesh?.vertexCount ?? 0) : (r.GetComponent<MeshFilter>()?.sharedMesh?.vertexCount ?? 0);
-                if (parts.Count > 0)
+                // no part strays from the bones it hangs on (render run 9: the lurker's 929-unit Object_15 under bones spanning
+                // 3 units). Measured against the skeleton (the bones that move vertices), not against the part with most vertices:
+                // that rule switched off the lurker's real body in run 10 and failed the Goss whale, the priest and the titan
+                var wbones = new Dictionary<SkinnedMeshRenderer, List<Transform>>();
+                foreach (var (r, _, _) in parts)
+                    if (r is SkinnedMeshRenderer sk2 && sk2.sharedMesh != null && sk2.sharedMesh.isReadable)
+                    {
+                        var bs = sk2.bones; var own = new HashSet<Transform>();
+                        foreach (var w in sk2.sharedMesh.boneWeights) { if (w.weight0 > 0f && w.boneIndex0 < bs.Length && bs[w.boneIndex0] != null) own.Add(bs[w.boneIndex0]); if (w.weight1 > 0f && w.boneIndex1 < bs.Length && bs[w.boneIndex1] != null) own.Add(bs[w.boneIndex1]); }
+                        wbones[sk2] = own.ToList();
+                    }
+                var allBones = wbones.Values.SelectMany(l => l).Distinct().ToList();
+                if (allBones.Count >= 2)
                 {
-                    var main = parts.OrderByDescending(p => Verts(p.r)).First();
-                    float share = main.baked.size.magnitude / Mathf.Max(0.001f, b.size.magnitude);
-                    Check(share >= 0.25f, $"{t.Name}: its main part is the bulk of what is drawn", $"{main.r.name} ({Verts(main.r)} vertices) spans {main.baked.size.magnitude:0.00} m of {b.size.magnitude:0.00} m ({share:P0})");
+                    var sb = new Bounds(allBones[0].position, Vector3.zero); foreach (var bt in allBones) sb.Encapsulate(bt.position);
+                    float skel = Mathf.Max(sb.size.magnitude, 0.01f);
+                    var strays = new List<string>();
+                    foreach (var (r, baked, _) in parts)
+                    {
+                        if (!(r is SkinnedMeshRenderer sk3) || !wbones.TryGetValue(sk3, out var own) || own.Count == 0) continue;
+                        var anchor = Vector3.zero; foreach (var bt in own) anchor += bt.position; anchor /= own.Count;
+                        float away = (baked.center - anchor).magnitude, size = baked.size.magnitude;
+                        if (size > 4f * skel || away > 2f * skel) strays.Add($"{r.name} {size:0.00} m, {away:0.00} m from its bones");
+                    }
+                    Check(strays.Count == 0, $"{t.Name}: no part strays from the bones it hangs on", strays.Count == 0 ? $"skeleton {skel:0.00} m, {wbones.Count} skinned parts" : string.Join("; ", strays.Take(3)));
                 }
+                // which way the faces are wound against their normals (a part wound inside out shows its far side only, dark
+                // and see-through, unless its material is double-sided)
+                var wound = new List<string>();
+                foreach (var (r, _, _) in parts)
+                {
+                    if (!(r is SkinnedMeshRenderer sk4) || sk4.sharedMesh == null) continue;
+                    var bm = new Mesh();
+                    try
+                    {
+                        sk4.BakeMesh(bm, true);
+                        var v = bm.vertices; var nrm = bm.normals; var tri = bm.triangles;
+                        if (nrm.Length != v.Length || tri.Length == 0) continue;
+                        int agree = 0, n = 0;
+                        for (int k = 0; k + 2 < tri.Length; k += 3 * Math.Max(1, tri.Length / 6000))
+                        {
+                            var fn = Vector3.Cross(v[tri[k + 1]] - v[tri[k]], v[tri[k + 2]] - v[tri[k]]);
+                            if (fn.sqrMagnitude < 1e-14f) continue;
+                            n++; if (Vector3.Dot(fn, nrm[tri[k]] + nrm[tri[k + 1]] + nrm[tri[k + 2]]) > 0f) agree++;
+                        }
+                        if (n > 0) wound.Add($"{r.name} {agree * 100 / n}%");
+                    }
+                    catch (Exception ex) { wound.Add($"{r.name}: {ex.Message}"); }
+                    finally { Object.Destroy(bm); }
+                }
+                if (wound.Count > 0) Fact($"{t.Name}: faces wound the way their normals point: " + string.Join(", ", wound) + $"; double-sided materials {t.Spec.DoubleSided}");
             }
 
             /// <summary>What the graphics card really draws, read back from each skinned part's GPU vertex buffer
@@ -521,7 +563,10 @@ namespace MonsterFramework
                         Check(t.Size.y > 0.2f && t.Size.y < 8f, $"{t.Name}: a sensible size", t.Size.ToString());
                         Check(rs.All(r => r.sharedMaterials.All(mm => mm == null || mm.shader == Shader.Find("HDRP/Lit"))), $"{t.Name}: its materials use the game's HDRP/Lit");
                         var hb = x.GetComponent<Motion>()?.Head;
-                        if (hb != null) Check(x.transform.InverseTransformPoint(hb.position).z > 0.05f, $"{t.Name}: its head ({hb.name}) is at the front", $"{x.transform.InverseTransformPoint(hb.position).z:0.00} m");
+                        // the same rule the framework turns models around by: the head no more than a tenth of the model's
+                        // length behind its middle (an upright bug or a drone carries its head near the middle)
+                        float headZ = hb != null ? x.transform.InverseTransformPoint(hb.position).z : 0f, headMin = -0.1f * Mathf.Max(t.Size.x, t.Size.z);
+                        if (hb != null) Check(headZ > headMin, $"{t.Name}: its head ({hb.name}) is at the front", $"{headZ:0.00} m from the middle, at least {headMin:0.00} m");
                         else Fact($"{t.Name}: no head bone found (head, skull or neck)");
                         Check(x.MaxHealth == t.Health.Value && x.Mechanic != null == (t.Spec.Mechanic != null), $"{t.Name}: health and mechanic", $"{x.MaxHealth}, mechanic {x.Mechanic?.GetType().Name ?? "none"}");
                         Check(!Hooks.EcdaHandles(x) && (!Hooks.HunterPresent || Hooks.HunterCounts(x)), $"{t.Name}: hooked up (EverythingCanDie leaves it alone, Extermination Crew counts it)");
@@ -559,6 +604,17 @@ namespace MonsterFramework
                             GrabbableObject body = null; var at = x.transform.position;
                             yield return Until(() => (body = Object.FindObjectsOfType<GrabbableObject>().FirstOrDefault(g => g.itemProperties.itemName.Contains(t.Name) && Vector3.Distance(g.transform.position, at) < 6f)) != null, 9f);
                             Check(body != null, $"{t.Name}: leaves a body", body?.itemProperties.itemName ?? "none");
+                            if (body != null && xm != null)
+                            {
+                                // Extermination Crew bakes the body from the model's switched-on renderers only, so a stray part
+                                // switched off by the framework isn't copied; the body should be about the size of the model
+                                var off = xm.GetComponentsInChildren<Renderer>(true).Where(r => !r.enabled).Select(r => r.name).ToList();
+                                var bodyNames = body.GetComponentsInChildren<Renderer>(true).Select(r => r.name + "/" + (r.GetComponent<MeshFilter>()?.sharedMesh?.name ?? "")).ToList();
+                                var copied = off.Where(o => bodyNames.Any(bn => bn.Contains(o))).ToList();
+                                var bb = Drawn(body.transform); var alive = Drawn(xm);
+                                Fact($"{t.Name}'s body: {bodyNames.Count} renderers, {bb.size.magnitude:0.00} m (the model {alive.size.magnitude:0.00} m); switched-off parts: {(off.Count == 0 ? "none" : string.Join(", ", off))}");
+                                Check(copied.Count == 0, $"{t.Name}: its body copies no switched-off part", copied.Count == 0 ? $"{off.Count} switched off" : string.Join(", ", copied));
+                            }
                             if (body != null) yield return Shot(body.gameObject, body.transform, MonsterType.Norm(t.Name) + "-body", t.Name + " (body)", false);
                         }
                     }
