@@ -1,11 +1,14 @@
 """blender -b --factory-startup -P tools/prep_model.py -- <model.glb|.gltf|.fbx|.blend> <out folder> <Name> [target triangles] [delete object names, comma-separated]
 Gets a checked model ready for tools/build_monster.sh (procedures/model-checklist.md):
+- a .glb is first rewritten with its skeleton in its bind pose (joints at their inverse bind matrices, skinned mesh nodes at
+  the origin, animations dropped) so Blender doesn't skin the meshes into the file's pose (--file-pose skips this),
 - deletes the named stray objects,
 - decimates meshes over budget so the whole model is about the target (default 15000) triangles (vertex groups survive),
 - saves the textures by role, named the way the bundle builder looks for them: <Name>.png (base colour, also named after
   each material), <name>_normal.png, <name>_emissive.png, <name>_metalrough.png (glTF packing: G roughness, B metal),
 - exports <Name>.fbx with no folder paths inside (STRIP, then the header's own path blanked).
-Prints PREP lines with what it did."""
+Prints PREP lines with what it did, including each mesh's size against the source file; exits with an error (PREP FAILED)
+when a mesh's proportions differ from the file's by more than 0.05."""
 import bpy, sys, os
 
 argv = sys.argv[sys.argv.index("--") + 1:]
@@ -16,11 +19,131 @@ os.makedirs(out, exist_ok=True)
 low = name.lower().replace(" ", "_")
 
 ext = os.path.splitext(src)[1].lower()
+
+
+def glb_in_bind_pose(path, dest):
+    """A copy of a .glb whose skeleton stands in its bind pose: each joint's world matrix set to its inverse bind matrix's
+    inverse, each skinned mesh's node at the origin, the animations dropped. Blender's importer otherwise rebuilt the rest
+    pose from the file's node pose and skinned the meshes into it, and for some files that squashed them (render run 18,
+    2026-12-13: the ditch dog's body came out of prep 1.5 times too wide and 4 times too flat, its rigid eyes exact).
+    Returns the mesh sizes in the file (each skinned mesh's own vertices, in metres, glTF axes, Y up)."""
+    import json, struct
+    import numpy as np
+    raw = open(path, "rb").read()
+    if raw[:4] != b"glTF":
+        return None
+    n = struct.unpack_from("<I", raw, 12)[0]
+    doc = json.loads(raw[20:20 + n].decode("utf-8"))
+    rest = raw[20 + n:]
+    blob = b""
+    if len(rest) >= 8 and rest[4:8] == b"BIN\x00":
+        blob = rest[8:8 + struct.unpack_from("<I", rest, 0)[0]]
+
+    def accessor(i):
+        a = doc["accessors"][i]; bv = doc["bufferViews"][a["bufferView"]]
+        comps = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}[a["type"]]
+        assert a["componentType"] == 5126
+        off = bv.get("byteOffset", 0) + a.get("byteOffset", 0)
+        stride = bv.get("byteStride", 0) or comps * 4
+        rows = [np.frombuffer(blob, dtype="<f4", count=comps, offset=off + k * stride) for k in range(a["count"])]
+        return np.array(rows, dtype=float)
+
+    def local(nd):
+        if "matrix" in nd:
+            return np.array(nd["matrix"], dtype=float).reshape(4, 4).T
+        t = nd.get("translation", [0, 0, 0]); x, y, z, w = nd.get("rotation", [0, 0, 0, 1]); sc = nd.get("scale", [1, 1, 1])
+        r = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                      [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                      [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+        m = np.eye(4); m[:3, :3] = r * np.array(sc); m[:3, 3] = t
+        return m
+
+    def put(nd, m):
+        for k in ("matrix", "translation", "rotation", "scale"):
+            nd.pop(k, None)
+        sc = np.linalg.norm(m[:3, :3], axis=0)
+        r = m[:3, :3] / np.where(sc > 1e-12, sc, 1)
+        if np.linalg.det(r) < 0:
+            sc[0] = -sc[0]; r[:, 0] = -r[:, 0]
+        tr = np.trace(r)
+        if tr > 0:
+            q = np.sqrt(tr + 1) * 2; w = q / 4; x = (r[2, 1] - r[1, 2]) / q; y = (r[0, 2] - r[2, 0]) / q; z = (r[1, 0] - r[0, 1]) / q
+        elif r[0, 0] > r[1, 1] and r[0, 0] > r[2, 2]:
+            q = np.sqrt(1 + r[0, 0] - r[1, 1] - r[2, 2]) * 2; w = (r[2, 1] - r[1, 2]) / q; x = q / 4; y = (r[0, 1] + r[1, 0]) / q; z = (r[0, 2] + r[2, 0]) / q
+        elif r[1, 1] > r[2, 2]:
+            q = np.sqrt(1 + r[1, 1] - r[0, 0] - r[2, 2]) * 2; w = (r[0, 2] - r[2, 0]) / q; x = (r[0, 1] + r[1, 0]) / q; y = q / 4; z = (r[1, 2] + r[2, 1]) / q
+        else:
+            q = np.sqrt(1 + r[2, 2] - r[0, 0] - r[1, 1]) * 2; w = (r[1, 0] - r[0, 1]) / q; x = (r[0, 2] + r[2, 0]) / q; y = (r[1, 2] + r[2, 1]) / q; z = q / 4
+        nd["translation"] = [float(v) for v in m[:3, 3]]
+        nd["rotation"] = [float(x), float(y), float(z), float(w)]
+        nd["scale"] = [float(v) for v in sc]
+
+    nodes = doc.get("nodes", [])
+    parent = {}
+    for i, nd in enumerate(nodes):
+        for c in nd.get("children", []):
+            parent[c] = i
+    old = {}
+    def world_old(i):
+        if i not in old:
+            old[i] = (world_old(parent[i]) if i in parent else np.eye(4)) @ local(nodes[i])
+        return old[i]
+    want = {}
+    for sk in doc.get("skins", []):
+        if "inverseBindMatrices" not in sk:
+            continue
+        ibm = accessor(sk["inverseBindMatrices"]).reshape(-1, 4, 4).transpose(0, 2, 1)
+        for j, m in zip(sk["joints"], ibm):
+            want.setdefault(j, np.linalg.inv(m))
+    for i, nd in enumerate(nodes):
+        if "skin" in nd and "mesh" in nd:
+            want.setdefault(i, np.eye(4))   # a skinned mesh's node is ignored by glTF: at the origin, it is ignored by Blender too
+    new = {}
+    def world_new(i):
+        if i not in new:
+            new[i] = want[i] if i in want else (world_new(parent[i]) if i in parent else np.eye(4)) @ local(nodes[i])
+        return new[i]
+    for i in range(len(nodes)):
+        world_new(i)
+    for i in want:
+        put(nodes[i], np.linalg.inv(world_new(parent[i])) @ want[i] if i in parent else want[i])
+    doc.pop("animations", None)
+
+    sizes = {}
+    for nd in nodes:
+        if "mesh" not in nd or "skin" not in nd:
+            continue
+        lo = hi = None
+        for pr in doc["meshes"][nd["mesh"]]["primitives"]:
+            a = doc["accessors"][pr["attributes"]["POSITION"]]
+            if "min" in a and "max" in a:
+                lo = a["min"] if lo is None else [min(u, v) for u, v in zip(lo, a["min"])]
+                hi = a["max"] if hi is None else [max(u, v) for u, v in zip(hi, a["max"])]
+        if lo is not None and nd.get("name"):
+            sizes[nd["name"]] = [h - l for h, l in zip(hi, lo)]
+
+    js = json.dumps(doc, separators=(",", ":")).encode("utf-8")
+    js += b" " * ((4 - len(js) % 4) % 4)
+    body = struct.pack("<II", len(js), 0x4E4F534A) + js
+    if blob:
+        pad = blob + b"\x00" * ((4 - len(blob) % 4) % 4)
+        body += struct.pack("<II", len(pad), 0x004E4942) + pad
+    open(dest, "wb").write(struct.pack("<4sII", b"glTF", 2, 12 + len(body)) + body)
+    return sizes
+
+
+file_sizes = {}
 if ext == ".blend":
     bpy.ops.wm.open_mainfile(filepath=src)
 else:
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    if ext in (".glb", ".gltf"):
+    if ext == ".glb" and "--file-pose" not in argv:
+        bound = os.path.join(out, "_bind_pose.glb")
+        file_sizes = glb_in_bind_pose(src, bound) or {}
+        bpy.ops.import_scene.gltf(filepath=bound if file_sizes is not None and os.path.exists(bound) else src)
+        if os.path.exists(bound):
+            os.remove(bound)
+    elif ext in (".glb", ".gltf"):
         bpy.ops.import_scene.gltf(filepath=src)
     else:
         bpy.ops.import_scene.fbx(filepath=src)
@@ -193,10 +316,22 @@ for mat in bpy.data.materials:
 
 # each mesh's rest size as exported, in the model's units: compare it with the source file before bundling (render run 18:
 # the ditch dog's bundle had its body 166 x 309 x 32 where the GLB's is 114 x 314 x 88, its eyes exact)
+bad = []
 for o in [o for o in bpy.data.objects if o.type == "MESH"]:
     xs = [o.matrix_world @ v.co for v in o.data.vertices]
-    if xs:
-        log.append(f"size {o.name}: " + " x ".join(f"{max(c[i] for c in xs) - min(c[i] for c in xs):.3g}" for i in range(3)))
+    if not xs:
+        continue
+    got = [max(c[i] for c in xs) - min(c[i] for c in xs) for i in range(3)]
+    line = f"size {o.name}: " + " x ".join(f"{v:.3g}" for v in got)
+    # the self-check: the same shape as the mesh in the source file (proportions, so units and turns don't matter)
+    ref = file_sizes.get(o.name) or file_sizes.get(o.name.split(".")[0])
+    if ref and max(ref) > 1e-9 and max(got) > 1e-9:
+        a = sorted(v / max(got) for v in got); r = sorted(v / max(ref) for v in ref)
+        off = max(abs(x - y) for x, y in zip(a, r))
+        line += f" (in the file: {' x '.join(f'{v:.3g}' for v in ref)}; proportions off by {off:.2f})"
+        if off > 0.05:
+            bad.append(o.name)
+    log.append(line)
 
 fbx = os.path.join(out, name.replace(" ", "") + ".fbx")
 bpy.ops.export_scene.fbx(filepath=fbx, use_selection=False, add_leaf_bones=False, bake_anim=False,
@@ -208,3 +343,7 @@ for form in (out, out.replace("\\", "/"), os.path.abspath(out)):
 open(fbx, "wb").write(data)
 log.append(f"exported {os.path.basename(fbx)} ({len(data)} bytes)")
 print("\n".join("PREP " + l for l in log))
+if bad:
+    print("PREP FAILED: these meshes don't have the shape they have in the source file: " + ", ".join(bad) +
+          ". Don't bundle this export; send the PREP lines back.")
+    sys.exit(1)

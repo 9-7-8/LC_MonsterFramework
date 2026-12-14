@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.12
+- Self-test portraits: back to 0.1.10's rules for a place (the 0.1.11 loosening let far places behind walls in); the
+  relaxed set only when those give nothing; a place with a wall between the camera and the model is never used, and the
+  wider framing is dropped when it has one. A partly hidden view still loses to a whole one.
+- tools/prep_model.py: a .glb's skeleton is put in its bind pose before Blender imports it (Blender rebuilt the rest pose
+  from the file's pose and skinned the meshes into it: the ditch dog's body came out 1.5 times too wide and 4 times too
+  flat). Each mesh's exported proportions are checked against the source file, and prep fails loudly when they differ.
+
 ## 0.1.11
 - Self-test portraits: looser rules for a place (five of eight box points in sight, a walk there up to 1.6 times the
   straight line plus 2 m), five places tried, and a place where part of the model is hidden loses to one where its whole
