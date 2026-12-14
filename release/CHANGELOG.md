@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.4
+- Faces wound against their own normals are turned to match them when a model is loaded (some models from Sketchfab have
+  whole parts inside out; they showed their far side only, dark).
+- Metal and smoothness are capped (new spec fields `MaxMetal` 0.4 and `MaxSmoothness` 0.6): in the game's dark rooms a metal,
+  smooth model shows mostly reflections and can look black or vanish against the wall behind it.
+- A rig with foot or toe bones is never stood up with its feet above the lowest quarter of its skeleton.
+
 ## 0.1.3
 - Models stand up by the bones that really move their vertices. Control, helper and root bones (which can sit metres away)
   threw the upright fit off, so some models lay flat or stood on end. When the file's pose isn't the bind pose turned, the

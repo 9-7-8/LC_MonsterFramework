@@ -22,6 +22,7 @@ namespace MonsterFramework
         const float StraySize = 4f, StrayAway = 2f;
         /// <summary>A bone fit worse than this means the file's pose isn't the bind pose turned.</summary>
         const float PoorFit = 1.0f;
+        static readonly string[] FeetNames = { "foot", "feet", "toe", "paw" };
 
         /// <summary>A 3x4 affine matrix in doubles (row-major).</summary>
         sealed class Aff
@@ -203,7 +204,7 @@ namespace MonsterFramework
             foreach (var t in order) for (int c = 0; c < 3; c++) { var l = old[t].ColLength(c); if (l > 0) { smallest = System.Math.Min(smallest, l); largest = System.Math.Max(largest, l); } }
 
             // the meshes, in their renderer's new frame, in metres
-            int meshes = 0, mirrored = 0;
+            int meshes = 0, mirrored = 0, rewound = 0;
             var parts = new List<(Renderer r, Mesh m)>();
             foreach (var sk in skins)
             {
@@ -212,7 +213,7 @@ namespace MonsterFramework
                 var frameInv = Frame(sk.transform).Inverse();
                 // a rigged mesh is drawn, in its bind pose, as its renderer's old matrix times its vertices; an unrigged one
                 // follows its renderer
-                var made = Rebake(src, frameInv * (rigged ? old[sk.transform] : neu[sk.transform]), ref mirrored);
+                var made = Rebake(src, frameInv * (rigged ? old[sk.transform] : neu[sk.transform]), ref mirrored, ref rewound);
                 if (made == null) continue;
                 if (rigged)
                 {
@@ -232,7 +233,7 @@ namespace MonsterFramework
             }
             foreach (var mf in statics)
             {
-                var made = Rebake(mf.sharedMesh, Frame(mf.transform).Inverse() * neu[mf.transform], ref mirrored);
+                var made = Rebake(mf.sharedMesh, Frame(mf.transform).Inverse() * neu[mf.transform], ref mirrored, ref rewound);
                 if (made == null) continue;
                 mf.sharedMesh = made;
                 var mr = mf.GetComponent<MeshRenderer>();
@@ -296,17 +297,33 @@ namespace MonsterFramework
                 var a = Norm(now); var b = Norm(was);
                 double Cost(Quaternion q) { double e = 0; for (int i = 0; i < a.Count; i++) e += (q * a[i] - b[i]).sqrMagnitude; return e / a.Count; }
                 var axes = new[] { Vector3.right, Vector3.left, Vector3.up, Vector3.down, Vector3.forward, Vector3.back };
-                double best = Cost(Quaternion.identity), none = best;
+                // feet go at the bottom: when the rig has foot or toe bones, a facing that leaves them above the lowest quarter
+                // of the skeleton is never chosen (render runs 10-11: the priest lay down twice, from a poor fit of its file
+                // pose; a long animal stood on its tail)
+                var feet = new List<int>();
+                for (int i = 0; i < bones.Count; i++) { var nm = bones[i].name.ToLowerInvariant(); if (FeetNames.Any(nm.Contains)) feet.Add(i); }
+                bool FeetDown(Quaternion q)
+                {
+                    if (feet.Count == 0) return true;
+                    float lo = float.MaxValue, hi = float.MinValue, fy = 0f;
+                    foreach (var p in a) { float y = (q * p).y; lo = Mathf.Min(lo, y); hi = Mathf.Max(hi, y); }
+                    foreach (var i in feet) fy += (q * a[i]).y;
+                    fy /= feet.Count;
+                    return fy <= lo + 0.25f * (hi - lo);
+                }
+                double none = Cost(Quaternion.identity), best = double.MaxValue;
                 foreach (var f in axes)
                     foreach (var u in axes)
                     {
                         if (Mathf.Abs(Vector3.Dot(f, u)) > 0.5f) continue;
                         var q = Quaternion.LookRotation(f, u);
+                        if (!FeetDown(q)) continue;
                         double e = Cost(q);
-                        if (e < best - 1e-6) { best = e; turn = q; }
+                        if (e < best - 1e-6 || (q == Quaternion.identity && e <= best + 1e-6)) { best = e; turn = q; }
                     }
-                string how = $"{bones.Count} weighted bones";
-                if (best > PoorFit)
+                if (best == double.MaxValue) { best = none; turn = Quaternion.identity; }
+                string how = $"{bones.Count} weighted bones" + (feet.Count > 0 ? $", {feet.Count} foot bones kept at the bottom" : "");
+                if (best > PoorFit && feet.Count == 0)
                 {
                     // the file's pose isn't the bind pose turned (an animation frame far from it): stand the skeleton's line
                     // (top weighted bone to head) the way the file had it, as before 0.1.2
@@ -343,12 +360,12 @@ namespace MonsterFramework
                 }
                 t.localScale = Vector3.one;
             }
-            Plugin.Log.LogInfo($"{who}: rig rebuilt at 1:1 scale ({want.Count} bones in their bind pose, {meshes} meshes in metres{(mirrored > 0 ? $", {mirrored} mirrored" : "")}; the file's parts were scaled {smallest:G3} to {largest:G3}{turnNote})");
+            Plugin.Log.LogInfo($"{who}: rig rebuilt at 1:1 scale ({want.Count} bones in their bind pose, {meshes} meshes in metres{(mirrored > 0 ? $", {mirrored} mirrored" : "")}{(rewound > 0 ? $", {rewound} sub-meshes' faces turned to match their normals" : "")}; the file's parts were scaled {smallest:G3} to {largest:G3}{turnNote})");
             return turn;
         }
 
         /// <summary>A copy of the mesh with its vertices, normals, tangents and shape keys moved by <paramref name="by"/>.</summary>
-        static Mesh Rebake(Mesh src, Aff by, ref int mirrored)
+        static Mesh Rebake(Mesh src, Aff by, ref int mirrored, ref int rewound)
         {
             if (by == null) return null;
             var inv = by.Inverse();
@@ -391,6 +408,28 @@ namespace MonsterFramework
                     made.SetIndices(idx, MeshTopology.Triangles, s, false, 0);
                 }
             }
+            // faces wound against their own normals (render run 11: four of the priest's seven parts, 0% agreeing, the same in
+            // its source GLB) show their far side only, dark: the normals are trusted and the faces turned to match
+            var nv = made.normals; var vv = made.vertices;
+            if (nv.Length == vv.Length)
+                for (int s = 0; s < made.subMeshCount; s++)
+                {
+                    if (made.GetTopology(s) != MeshTopology.Triangles) continue;
+                    var idx = made.GetIndices(s, true);
+                    int agree = 0, faces = 0;
+                    for (int i = 0; i + 2 < idx.Length; i += 3)
+                    {
+                        var fn = Vector3.Cross(vv[idx[i + 1]] - vv[idx[i]], vv[idx[i + 2]] - vv[idx[i]]);
+                        if (fn.sqrMagnitude < 1e-16f) continue;
+                        faces++; if (Vector3.Dot(fn, nv[idx[i]] + nv[idx[i + 1]] + nv[idx[i + 2]]) > 0f) agree++;
+                    }
+                    if (faces > 0 && agree < faces / 2)
+                    {
+                        for (int i = 0; i + 2 < idx.Length; i += 3) { var x = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = x; }
+                        made.SetIndices(idx, MeshTopology.Triangles, s, false, 0);
+                        rewound++;
+                    }
+                }
             made.RecalculateBounds();
             return made;
         }

@@ -40,6 +40,11 @@ namespace MonsterFramework
         /// <summary>Draws both sides of every face (as HDRP's double-sided materials do). Models from Sketchfab and glTF are
         /// made double-sided and often have faces wound the wrong way, which a one-sided material doesn't draw.</summary>
         public bool DoubleSided = true;
+        /// <summary>The most metal (0 to 1) and smoothness any part of the model gets. The game's rooms are dark and lit by
+        /// flashlights: a metal, smooth surface shows mostly reflections, and a model converted from glTF is often
+        /// marked metal all over where its file meant none (render runs 10-11: the spinosaurus, the priest and the titans
+        /// drawn nearly black or invisible). The game's own monsters are rough and hardly metal.</summary>
+        public float MaxMetal = 0.4f, MaxSmoothness = 0.6f;
         /// <summary>Hits to kill it with a shovel (a shovel hit is 1, a shotgun blast more).</summary>
         public int Health = 3;
         /// <summary>Damage per hit on a player (100 = a full-health player).</summary>

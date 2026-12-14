@@ -44,6 +44,7 @@ turns it around by itself; `ModelTurn` turns it by hand.
 | `Model`, `ModelScale`, `ModelTurn` | | The rigged model (from your bundle); its size sets the hit box, scan node, eye height and navigation size. |
 | `ModelSize` | 0 (off) | Scales the model so its longest side, as drawn, is this many metres (after the rig rebuild and stray parts). |
 | `DoubleSided` | true | Draws both sides of every face (models from Sketchfab/glTF often have faces wound the wrong way). |
+| `MaxMetal`, `MaxSmoothness` | 0.4, 0.6 | The most metal and smoothness any part gets (the game's rooms are dark: metal, smooth surfaces show mostly reflections). |
 | `Health` | 3 | Hits to kill it with a shovel. Setting. |
 | `Damage`, `AttackCooldown` | 30, 1.2 s | Damage per hit on a player (100 = full health). Setting. |
 | `Speed`, `ChaseSpeed` | 3.5, 6.5 | Roaming and chasing speed. Setting (multiplier). |
@@ -141,6 +142,8 @@ Hard-depend on `nine78.monsterframework`. Best-effort stability: documented, may
   times the skeleton's size, or more than 2 skeleton sizes from the bones it hangs on, is switched off as a stray (never the
   part with most vertices), with a warning. `ModelSize` scales a model to a longest side in metres after all this, and
   `DoubleSided` (default on) draws both sides of every face.
+  Since 0.1.4 faces wound against their own normals are turned to match them, and a rig with foot or toe bones is never stood
+  up with its feet above the lowest quarter of its skeleton.
 - **AI** (`MonsterAI.cs`, an `EnemyAI`): three states (roam with the game's search routine, chase, flee). The owner decides;
   every computer moves the model. No RPCs of its own: it uses the game's state, hit and kill RPCs, plus one named message
   (`MonsterFramework.Lunge`) so everyone sees a strike, one for sounds (`MonsterFramework.Sound`: event and clip, so
