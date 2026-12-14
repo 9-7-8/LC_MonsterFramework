@@ -67,6 +67,30 @@ for n in drop:
         bpy.data.objects.remove(o, do_unlink=True)
         log.append(f"deleted {n}")
 
+# faces whose material is fully see-through in the file (alpha 0, no picture behind it: helper and proxy shapes, such as
+# the prowler's fifteen material_0 parts) go: the bundle keeps no transparency, so they would be drawn solid white
+def see_through(mat):
+    if mat is None or not mat.use_nodes:
+        return False
+    bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+    a = bsdf.inputs.get("Alpha") if bsdf else None
+    return a is not None and not a.is_linked and a.default_value < 0.01
+for o in [o for o in bpy.data.objects if o.type == "MESH"]:
+    gone = [i for i, sl in enumerate(o.material_slots) if see_through(sl.material)]
+    if not gone:
+        continue
+    import bmesh
+    bm = bmesh.new(); bm.from_mesh(o.data)
+    faces = [f for f in bm.faces if f.material_index in gone]
+    if faces:
+        bmesh.ops.delete(bm, geom=faces, context="FACES")
+        bm.to_mesh(o.data)
+        log.append(f"{o.name}: {len(faces)} see-through faces deleted ({', '.join(o.material_slots[i].material.name for i in gone)})")
+    bm.free()
+for o in [o for o in bpy.data.objects if o.type == "MESH" and len(o.data.polygons) == 0]:
+    log.append(f"deleted {o.name} (nothing left to draw)")
+    bpy.data.objects.remove(o, do_unlink=True)
+
 meshes = [o for o in bpy.data.objects if o.type == "MESH"]
 def tris(o):
     return sum(len(p.vertices) - 2 for p in o.data.polygons)

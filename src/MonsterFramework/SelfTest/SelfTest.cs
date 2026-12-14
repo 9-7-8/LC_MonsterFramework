@@ -427,6 +427,58 @@ namespace MonsterFramework
 
             /// <summary>A picture of one thing alone: others hidden, the camera far enough back for its drawn box to fit and
             /// aimed at that box's centre (not the monster's spot), then the aim checked.</summary>
+            /// <summary>Places to take a portrait from, best first: on the navmesh in the same room (the walk there is little
+            /// longer than the straight line), the camera not inside anything, a clear line to the box's centre and to at
+            /// least six of its eight corners, the model's broad side towards the camera, and as near the distance that frames
+            /// the box as there's room for (render run 14: portraits from other rooms, through walls and pipes).</summary>
+            static List<Vector3> Views(Bounds b, float floor, float dist)
+            {
+                var mask = StartOfRound.Instance.collidersAndRoomMaskAndDefault;
+                var spot = new Vector3(b.center.x, floor, b.center.z);
+                float eye = Me.gameplayCamera.transform.position.y - Me.transform.position.y;
+                if (eye < 0.5f || eye > 2.5f) eye = 1.6f;
+                float sx = b.size.x, sz = b.size.z, sm = Mathf.Max(1e-3f, Mathf.Max(sx, sz));
+                var found = new List<(Vector3 at, float score)>();
+                UnityEngine.AI.NavMesh.SamplePosition(spot, out var home, 3f, UnityEngine.AI.NavMesh.AllAreas);
+                var path = new UnityEngine.AI.NavMeshPath();
+                foreach (var d in new[] { dist, dist * 0.8f, dist * 0.6f, dist * 0.45f })
+                    for (int i = 0; i < 16; i++)
+                    {
+                        var want = spot + Quaternion.Euler(0f, i * 22.5f, 0f) * Vector3.forward * d;
+                        if (!UnityEngine.AI.NavMesh.SamplePosition(want, out var nh, 0.8f, UnityEngine.AI.NavMesh.AllAreas)) continue;
+                        var at = nh.position; var cam = at + Vector3.up * eye;
+                        if (Physics.CheckSphere(cam, 0.25f, mask, QueryTriggerInteraction.Ignore)) continue;
+                        if (home.hit)
+                        {
+                            if (!UnityEngine.AI.NavMesh.CalculatePath(at, home.position, UnityEngine.AI.NavMesh.AllAreas, path) || path.status != UnityEngine.AI.NavMeshPathStatus.PathComplete) continue;
+                            float walk = 0f; for (int k = 1; k < path.corners.Length; k++) walk += Vector3.Distance(path.corners[k - 1], path.corners[k]);
+                            if (walk > 1.4f * Vector3.Distance(at, home.position) + 1f) continue;
+                        }
+                        if (Physics.Linecast(cam, b.center, mask, QueryTriggerInteraction.Ignore)) continue;
+                        int clear = 0;
+                        for (int c = 0; c < 8; c++)
+                        {
+                            var corner = b.center + 0.85f * Vector3.Scale(b.extents, new Vector3((c & 1) == 0 ? -1 : 1, (c & 2) == 0 ? -1 : 1, (c & 4) == 0 ? -1 : 1));
+                            if (!Physics.Linecast(cam, corner, mask, QueryTriggerInteraction.Ignore)) clear++;
+                        }
+                        if (clear < 6) continue;
+                        var dir = at - spot; dir.y = 0f;
+                        float broad = dir.sqrMagnitude > 1e-4f ? (Mathf.Abs(dir.normalized.z) * sx + Mathf.Abs(dir.normalized.x) * sz) / sm : 0.5f;
+                        float frame = Mathf.Clamp01(Vector3.Distance(at, spot) / dist);
+                        found.Add((at, (0.3f + broad) * (0.3f + frame) * (clear / 8f)));
+                    }
+                return found.OrderByDescending(f => f.score).Select(f => f.at).ToList();
+            }
+
+            IEnumerator StandAt(Vector3 at, Vector3 look)
+            {
+                Me.TeleportPlayer(at);
+                Lamp();
+                yield return new WaitForSeconds(0.4f);
+                Face(look);
+                yield return new WaitForSeconds(0.2f);
+            }
+
             IEnumerator Shot(GameObject keep, Transform model, string name, string who, bool asCheck)
             {
                 var b = Drawn(model);
@@ -435,9 +487,28 @@ namespace MonsterFramework
                 float half = Mathf.Max(10f, Me.gameplayCamera.fieldOfView * 0.5f) * Mathf.Deg2Rad;
                 float dist = Mathf.Clamp(b.extents.magnitude / Mathf.Tan(half) * 1.15f, 2.5f, 8f);
                 float floor = keep.transform.position.y;
-                // how much of the model each horizontal view shows: looking along z shows its x side, and the other way round
-                float sx = b.size.x, sz = b.size.z, sm = Mathf.Max(1e-3f, Mathf.Max(sx, sz));
-                yield return LookFrom(new Vector3(b.center.x, floor, b.center.z), Mathf.Max(0.1f, b.center.y - floor), dist, new Vector3(sx / sm, 0f, sz / sm));
+                var views = Views(b, floor, dist);
+                if (views.Count == 0)
+                {
+                    Fact($"{who}: no clear place in the same room to take its portrait from; from wherever there's a line to it");
+                    yield return LookFrom(new Vector3(b.center.x, floor, b.center.z), Mathf.Max(0.1f, b.center.y - floor), dist);
+                }
+                else if (!asCheck) yield return StandAt(views[0], b.center);
+                else
+                {
+                    // the best few places tried, each judged by how much of the model really shows on screen (pipes and
+                    // railings without colliders block the view as much as walls)
+                    Vector3 pick = views[0]; float best = -1f; var tried = new List<string>();
+                    foreach (var at in views.Take(4))
+                    {
+                        yield return StandAt(at, b.center);
+                        yield return Seen(model, b, who, false);
+                        tried.Add($"{seenShare:P0} from {Vector3.Distance(at, b.center):0.0} m");
+                        if (seenShare > best) { best = seenShare; pick = at; }
+                    }
+                    Fact($"{who}: portrait places tried ({views.Count} clear in the same room): " + string.Join(", ", tried));
+                    yield return StandAt(pick, b.center);
+                }
                 CheckAim(who, b, asCheck);
                 yield return Picture(name);
                 if (asCheck) yield return Seen(model, b, who);
@@ -449,8 +520,10 @@ namespace MonsterFramework
             /// the box the drawn mesh projects to. Render run 12 passed every check on the CPU (baked vertices, Unity's own
             /// boxes, the read-back vertex shapes, a clear line of sight) while the titan, the woman titan, the hell demon and
             /// the empire dragon were nowhere in their pictures.</summary>
-            IEnumerator Seen(Transform model, Bounds b, string who)
+            static float seenShare;
+            IEnumerator Seen(Transform model, Bounds b, string who, bool report = true)
             {
+                seenShare = -1f;
                 var cam = Me.gameplayCamera;
                 float x0 = 1f, x1 = 0f, y0 = 1f, y1 = 0f;
                 for (int i = 0; i < 8; i++)
@@ -490,6 +563,8 @@ namespace MonsterFramework
                     }
                 Object.Destroy(on); Object.Destroy(off);
                 float fin = boxPx > 0 ? (float)inBox / boxPx : 0f, fout = outPx > 0 ? (float)outBox / outPx : 0f;
+                seenShare = fin;
+                if (!report) yield break;
                 string where = changed > 0 ? $"changed pixels centred at ({cx / changed:0.00}, {cy / changed:0.00})" : "no pixel changed";
                 // render run 13: models drawn well changed 13-32% of their box; ones hard to make out 4-11%
                 string name = $"{who}: the graphics card draws it where its drawn mesh is, and it can be made out (the screen with and without it)";

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.7
+- Parts whose base picture is see-through in places (feathers, hair, cloth cards; glTF MASK/BLEND materials) are cut out
+  where its alpha is under a half (new spec field `AlphaClip`, on). Bundles keep no transparency, so they were drawn as
+  solid dark cards that hid the model.
+- New spec field `HiddenMaterials`: materials not drawn at all, by part of their name (helper shapes that are fully
+  see-through in the source but come out solid white).
+- tools/prep_model.py deletes faces whose material is fully see-through (alpha 0, no picture).
+- Self-test: portraits are taken from the same room (the walk there little longer than the straight line), with the
+  camera clear of walls and a clear line to the model's centre and six of its eight box corners; of the best four such
+  places, the one where most of the model shows on screen is used.
+
 ## 0.1.6
 - A model whose file pose doesn't match its bind pose (a poor upright fit) and that has foot bones is stood up with its
   feet lowest under the rest of its skeleton. "Feet in the lowest quarter" alone let such a model lie flat or stand on end.
