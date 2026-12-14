@@ -316,6 +316,7 @@ namespace MonsterFramework
             }
             foreach (var r in m.GetComponentsInChildren<Renderer>(true))
             {
+                if (!r.enabled) continue;   // a stray part Rig switched off isn't drawn, so it isn't measured
                 if (r is SkinnedMeshRenderer sk)
                 {
                     if (sk.sharedMesh == null) continue;
@@ -335,6 +336,8 @@ namespace MonsterFramework
                     finally { UnityEngine.Object.Destroy(baked); }
                     // its culling box follows the pose too, or a mesh drawn away from its bind pose is culled while on screen
                     sk.updateWhenOffscreen = true;
+                    // drawn with the four bone weights a vertex that BakeMesh measured with (the game's own setting is two)
+                    sk.quality = SkinQuality.Bone4;
                 }
                 else
                 {

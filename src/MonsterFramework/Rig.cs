@@ -17,6 +17,9 @@ namespace MonsterFramework
     /// every bone matrix times its bind pose is then the renderer's own matrix, so what is drawn is exactly the baked mesh.</para></summary>
     internal static class Rig
     {
+        /// <summary>A part more than this many times the size of the model's main part is switched off as a stray.</summary>
+        const float StrayFactor = 8f;
+
         /// <summary>A 3x4 affine matrix in doubles (row-major).</summary>
         sealed class Aff
         {
@@ -181,6 +184,7 @@ namespace MonsterFramework
 
             // the meshes, in their renderer's new frame, in metres
             int meshes = 0, mirrored = 0;
+            var parts = new List<(Renderer r, Mesh m)>();
             foreach (var sk in skins)
             {
                 var src = sk.sharedMesh;
@@ -199,6 +203,11 @@ namespace MonsterFramework
                 }
                 sk.sharedMesh = made;
                 sk.updateWhenOffscreen = true;
+                // Lethal Company's quality setting skins with two bones a vertex (QualitySettings.skinWeights = TwoBones,
+                // read from the game's globalgamemanagers), while BakeMesh, which the fit and the self-test measure with, uses
+                // the mesh's four: a vertex the import spread over 3-4 bones is drawn somewhere else than measured
+                sk.quality = SkinQuality.Bone4;
+                parts.Add((sk, made));
                 meshes++;
             }
             foreach (var mf in statics)
@@ -206,30 +215,60 @@ namespace MonsterFramework
                 var made = Rebake(mf.sharedMesh, Frame(mf.transform).Inverse() * neu[mf.transform], ref mirrored);
                 if (made == null) continue;
                 mf.sharedMesh = made;
+                var mr = mf.GetComponent<MeshRenderer>();
+                if (mr != null) parts.Add((mr, made));
                 meshes++;
             }
 
-            // the turn that stands it up as the file's pose did: from the skeleton's direction (top bone to head) before and after
-            var turn = Quaternion.identity;
-            if (want.Count > 0)
+            // a part many times the size of the model's main part (the one with most vertices) is a stray in the file (render
+            // run 9: the lurker's 232-vertex Object_15 is 929 units wide, its 3,360-vertex body 15, the same in the source
+            // GLB): it is switched off, or the fit shrinks the real body to a few centimetres
+            var main = parts.Where(p => p.r.enabled).OrderByDescending(p => p.m.vertexCount).FirstOrDefault();
+            if (main.m != null && parts.Count > 1)
             {
-                int Depth(Transform t) { int d = 0; while (t != null) { d++; t = t.parent; } return d; }
-                var top = want.Keys.OrderBy(Depth).First();
-                var head = Motion.FindHead(root);
-                var refBone = head != null && want.ContainsKey(head) ? head : want.Keys.OrderByDescending(t => (old[t].Pos - old[top].Pos).sqrMagnitude).First();
-                var was = old[refBone].Pos - old[top].Pos;
-                var now = neu[refBone].Pos - neu[top].Pos;
-                if (refBone != top && was.sqrMagnitude > 1e-12f && now.sqrMagnitude > 1e-12f)
+                float mainSize = main.m.bounds.size.magnitude;
+                foreach (var (r, mesh) in parts)
                 {
-                    var q = Quaternion.FromToRotation(now, was);
-                    Vector3 Snap(Vector3 v)
+                    if (r == main.r || !r.enabled || mainSize <= 0f) continue;
+                    float size = mesh.bounds.size.magnitude;
+                    if (size > StrayFactor * mainSize && mesh.vertexCount < main.m.vertexCount)
                     {
-                        var a = new Vector3(Mathf.Abs(v.x), Mathf.Abs(v.y), Mathf.Abs(v.z));
-                        return a.x >= a.y && a.x >= a.z ? new Vector3(Mathf.Sign(v.x), 0, 0) : a.y >= a.z ? new Vector3(0, Mathf.Sign(v.y), 0) : new Vector3(0, 0, Mathf.Sign(v.z));
+                        r.enabled = false;
+                        Plugin.Log.LogWarning($"{who}: part {r.name} ({mesh.vertexCount} vertices, {size:G3} m) is {size / mainSize:0} times the size of its main part {main.r.name} ({main.m.vertexCount} vertices, {mainSize:G3} m), so it was switched off (drop it from the model, or give the monster a smaller one)");
                     }
-                    var f = Snap(q * Vector3.forward); var u = Snap(q * Vector3.up);
-                    if (Mathf.Abs(Vector3.Dot(f, u)) < 0.5f) turn = Quaternion.LookRotation(f, u);
                 }
+            }
+
+            // the turn that stands it up as the file's pose did: of the 24 quarter-turn facings, the one that best carries every
+            // bone from where the bind pose puts it to where the file's pose had it (least squares, both centred and sized
+            // alike). Turning by one direction (top bone to head) left the roll around that line free and turned by a whole
+            // quarter when the file's pose merely raised the head or tail past 45 degrees (render run 9: the spinosaurus, the
+            // ditch dog and the prowler stood on their tails)
+            var turn = Quaternion.identity;
+            string turnNote = "";
+            if (want.Count >= 3)
+            {
+                var bones = want.Keys.ToList();
+                var was = bones.Select(t => old[t].Pos).ToList(); var now = bones.Select(t => neu[t].Pos).ToList();
+                List<Vector3> Norm(List<Vector3> ps)
+                {
+                    var c = Vector3.zero; foreach (var p in ps) c += p; c /= ps.Count;
+                    double r = 0; foreach (var p in ps) r += (p - c).sqrMagnitude; r = System.Math.Sqrt(r / ps.Count);
+                    return ps.Select(p => r > 1e-12 ? (p - c) / (float)r : Vector3.zero).ToList();
+                }
+                var a = Norm(now); var b = Norm(was);
+                double Cost(Quaternion q) { double e = 0; for (int i = 0; i < a.Count; i++) e += (q * a[i] - b[i]).sqrMagnitude; return e / a.Count; }
+                var axes = new[] { Vector3.right, Vector3.left, Vector3.up, Vector3.down, Vector3.forward, Vector3.back };
+                double best = Cost(Quaternion.identity), none = best;
+                foreach (var f in axes)
+                    foreach (var u in axes)
+                    {
+                        if (Mathf.Abs(Vector3.Dot(f, u)) > 0.5f) continue;
+                        var q = Quaternion.LookRotation(f, u);
+                        double e = Cost(q);
+                        if (e < best - 1e-6) { best = e; turn = q; }
+                    }
+                turnNote = $"; turned {turn.eulerAngles.x:0}/{turn.eulerAngles.y:0}/{turn.eulerAngles.z:0} to stand as the file's pose did (bone fit {best:0.00}, unturned {none:0.00}; 0 = exact, 2 = unrelated)";
             }
 
             // last, the transforms themselves (parents first)
@@ -244,7 +283,7 @@ namespace MonsterFramework
                 }
                 t.localScale = Vector3.one;
             }
-            Plugin.Log.LogInfo($"{who}: rig rebuilt at 1:1 scale ({want.Count} bones in their bind pose, {meshes} meshes in metres{(mirrored > 0 ? $", {mirrored} mirrored" : "")}; the file's parts were scaled {smallest:G3} to {largest:G3})");
+            Plugin.Log.LogInfo($"{who}: rig rebuilt at 1:1 scale ({want.Count} bones in their bind pose, {meshes} meshes in metres{(mirrored > 0 ? $", {mirrored} mirrored" : "")}; the file's parts were scaled {smallest:G3} to {largest:G3}{turnNote})");
             return turn;
         }
 
