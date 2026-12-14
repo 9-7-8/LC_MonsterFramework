@@ -162,7 +162,12 @@ namespace MonsterFramework
             // the rig at 1:1 scale with its bones in their bind pose (Rig.cs); ToBindPose only when a mesh isn't readable
             var upright = Rig.Normalise(m, Spec.Name) ?? ToBindPose(m);
             m.transform.localRotation = Quaternion.Euler(0f, Spec.ModelTurn, 0f) * upright;
-            Remake(m);
+            Remake(m, Spec.DoubleSided);
+            if (Spec.ModelSize > 0f)
+            {
+                var b0 = Bounds(m); float longest = Mathf.Max(b0.size.x, Mathf.Max(b0.size.y, b0.size.z));
+                if (longest > 1e-4f) { m.transform.localScale *= Spec.ModelSize / longest; Plugin.Log.LogInfo($"{Spec.Name}: scaled by {Spec.ModelSize / longest:G4} so its longest side is {Spec.ModelSize} m (ModelSize)"); }
+            }
             int enemies = LayerMask.NameToLayer("Enemies");
             foreach (var t in m.GetComponentsInChildren<Transform>(true)) if (enemies >= 0) t.gameObject.layer = enemies;
             var b = Bounds(m);
@@ -174,6 +179,8 @@ namespace MonsterFramework
                 b = Bounds(m);
                 Plugin.Log.LogInfo($"{Spec.Name}: its head ({head.name}) was at the back, so the model was turned around");
             }
+            if (Mathf.Max(b.size.x, Mathf.Max(b.size.y, b.size.z)) < 0.3f)
+                Plugin.Log.LogWarning($"{Spec.Name}: the model is drawn only {b.size} m big: give it a bigger ModelScale, or ModelSize = its size in metres");
             float h = Mathf.Max(0.3f, b.size.y), w = Mathf.Max(0.3f, Mathf.Max(b.size.x, b.size.z));
             m.transform.localPosition = new Vector3(-b.center.x, -b.min.y, -b.center.z);
             var box = Prefab.transform.Find("Collision").GetComponent<BoxCollider>();
@@ -192,7 +199,7 @@ namespace MonsterFramework
 
         /// <summary>A material built into a bundle carries a copy of the shader that this game build may not draw (it shows
         /// magenta), so every material is made again on the game's own HDRP/Lit, keeping its textures, colour and finish.</summary>
-        static void Remake(GameObject m)
+        static void Remake(GameObject m, bool doubleSided)
         {
             var lit = Shader.Find("HDRP/Lit");
             if (lit == null) { Plugin.Log.LogWarning("The game's HDRP/Lit shader wasn't found: models keep their own materials"); return; }
@@ -228,12 +235,25 @@ namespace MonsterFramework
                             var glow = src.HasProperty("_EmissiveColor") ? src.GetColor("_EmissiveColor") : Color.black;
                             mat.SetColor("_EmissiveColor", glow.maxColorComponent > 0.001f ? glow : Color.white);
                         }
+                        if (doubleSided) DoubleSide(mat);
                         remade[src] = mat;
                     }
                     mats[i] = mat;
                 }
                 r.sharedMaterials = mats;
             }
+        }
+
+        /// <summary>Makes an HDRP/Lit material draw both sides, with the back's normals mirrored: the same settings as the
+        /// game's own double-sided materials (BushWolfMat: _DOUBLESIDED_ON, cull off, normal mode 1, constants (1, 1, -1)).</summary>
+        static void DoubleSide(Material mat)
+        {
+            mat.SetFloat("_DoubleSidedEnable", 1f);
+            mat.SetFloat("_DoubleSidedNormalMode", 1f);
+            mat.SetVector("_DoubleSidedConstants", new Vector4(1f, 1f, -1f, 0f));
+            mat.SetFloat("_CullMode", 0f);
+            mat.SetFloat("_CullModeForward", 0f);
+            mat.EnableKeyword("_DOUBLESIDED_ON");
         }
 
         /// <summary>The model's size, in metres.</summary>

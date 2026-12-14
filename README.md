@@ -42,6 +42,8 @@ turns it around by itself; `ModelTurn` turns it by hand.
 |---|---|---|
 | `Name` | (required) | Scan, bestiary, Coroner, settings. Must not be another monster's name (the Thumper's own name is "Crawler"): a clash is logged as an error. |
 | `Model`, `ModelScale`, `ModelTurn` | | The rigged model (from your bundle); its size sets the hit box, scan node, eye height and navigation size. |
+| `ModelSize` | 0 (off) | Scales the model so its longest side, as drawn, is this many metres (after the rig rebuild and stray parts). |
+| `DoubleSided` | true | Draws both sides of every face (models from Sketchfab/glTF often have faces wound the wrong way). |
 | `Health` | 3 | Hits to kill it with a shovel. Setting. |
 | `Damage`, `AttackCooldown` | 30, 1.2 s | Damage per hit on a player (100 = full health). Setting. |
 | `Speed`, `ChaseSpeed` | 3.5, 6.5 | Roaming and chasing speed. Setting (multiplier). |
@@ -134,7 +136,11 @@ Hard-depend on `nine78.monsterframework`. Best-effort stability: documented, may
   Since 0.1.2 each skinned part is drawn with four bone weights a vertex (`SkinnedMeshRenderer.quality = Bone4`): the game's
   quality setting skins with two, while `BakeMesh` measures with the mesh's four. The model is stood up by the quarter turn
   that best carries all its bones from the bind pose to the file's own pose (least squares over the 24 quarter-turn
-  facings), and a part more than 8 times the size of the main part (most vertices) is switched off as a stray, with a warning.
+  facings). Since 0.1.3 that fit uses only the bones that move vertices (helper and root bones can sit metres away), and
+  falls back to the top-bone-to-head line when the file's pose isn't the bind pose turned (fit above 1.0); a part more than 4
+  times the skeleton's size, or more than 2 skeleton sizes from the bones it hangs on, is switched off as a stray (never the
+  part with most vertices), with a warning. `ModelSize` scales a model to a longest side in metres after all this, and
+  `DoubleSided` (default on) draws both sides of every face.
 - **AI** (`MonsterAI.cs`, an `EnemyAI`): three states (roam with the game's search routine, chase, flee). The owner decides;
   every computer moves the model. No RPCs of its own: it uses the game's state, hit and kill RPCs, plus one named message
   (`MonsterFramework.Lunge`) so everyone sees a strike, one for sounds (`MonsterFramework.Sound`: event and clip, so
@@ -184,7 +190,9 @@ while they're taken.
 Since 0.1.2 it also reads back what the graphics card really draws: each skinned part's GPU vertex buffer
 (`SkinnedMeshRenderer.GetVertexBuffer`) is compared with `BakeMesh` by the distances between pairs of vertices (whatever space
 the buffer is in), once with the game's own skin quality (a FACT line, as evidence) and once as the framework leaves it (the
-check); and the main part (most vertices) must make up at least a quarter of the drawn size.
+check). Since 0.1.3: no skinned part strays from the bones it hangs on (size and distance against the skeleton); the head
+check uses the framework's own turn-around rule (no more than a tenth of the model's length behind the middle); a FACT gives
+how many faces of each part are wound the way their normals point; and the Extermination Crew body copies no switched-off part.
 
 Not yet tested: a two-player game by hand; a model made by someone else; outside and daytime monsters on their own moons
 (outside, Modpack Harmonizer holds monsters a mod brings out before 11:00).

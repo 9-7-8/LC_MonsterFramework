@@ -115,6 +115,37 @@ def image_behind(sock, depth=0):
             return im
     return None
 
+def factor_on(sock, depth=0):
+    """The constant the value on its way to this socket is multiplied by (Blender's glTF import puts metallicFactor and
+    roughnessFactor in a Math Multiply node between the texture and the socket). 1 when there is none."""
+    if sock is None or not sock.is_linked or depth > 6:
+        return 1.0
+    n = sock.links[0].from_node
+    if n.type == "MATH" and n.operation == "MULTIPLY":
+        f = 1.0
+        for i in n.inputs[:2]:
+            f *= factor_on(i, depth + 1) if i.is_linked else float(i.default_value)
+        return f
+    for i in n.inputs:
+        if i.is_linked:
+            return factor_on(i, depth + 1)
+    return 1.0
+
+def metalrough_with_factors(im, metal, rough):
+    """A copy of a glTF metal/roughness picture with the material's factors multiplied in (B metal, G roughness): the bundle
+    builder reads the picture alone, so a metallicFactor of 0 over a picture whose blue is 1 made the whole model metal
+    (render run 10: the spinosaurus, the priest's trousers), which the game's dark rooms draw almost black."""
+    if abs(metal - 1.0) < 1e-4 and abs(rough - 1.0) < 1e-4:
+        return im
+    c = im.copy()
+    px = list(c.pixels)
+    for i in range(0, len(px), 4):
+        px[i + 1] = min(1.0, px[i + 1] * rough)
+        px[i + 2] = min(1.0, px[i + 2] * metal)
+    c.pixels[:] = px
+    log.append(f"metal/roughness picture {im.name}: metal x {metal:g}, roughness x {rough:g} (the material's factors)")
+    return c
+
 done = set()
 for mat in bpy.data.materials:
     if not mat.use_nodes or mat.users == 0:
@@ -128,6 +159,8 @@ for mat in bpy.data.materials:
         done.add(base.name)
     for role, sock in (("normal", "Normal"), ("emissive", "Emission Color"), ("metalrough", "Metallic")):
         im = image_behind(bsdf.inputs.get(sock))
+        if im and role == "metalrough":
+            im = metalrough_with_factors(im, factor_on(bsdf.inputs.get("Metallic")), factor_on(bsdf.inputs.get("Roughness")))
         if multi and im:
             save(im, f"{mat.name}_{role}.png")   # named after its material: the builder matches it by name
         elif im and (im.name, role) not in done:
