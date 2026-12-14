@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.9
+- Self-test portraits: the monster is held still through all the places tried (its stun ran out and it walked off, so
+  pictures showed the empty spot); the framing fits the full height with a margin above and below the eye line; if the
+  chosen place shows much less of the model than when it was tried, the wider 0.1.7 framing is used.
+- Self-test: each skinned part's drawn proportions are compared with its own mesh's (a warning when they differ).
+
 ## 0.1.8
 - `HiddenMaterials` matches a material's whole name or its end, case ignored ("material0" no longer hides
   "MainMaterial001").
