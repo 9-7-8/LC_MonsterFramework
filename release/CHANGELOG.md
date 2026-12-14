@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.8
+- `HiddenMaterials` matches a material's whole name or its end, case ignored ("material0" no longer hides
+  "MainMaterial001").
+- Cut-out parts are cut at a half, or at a third of the picture's highest alpha when that is low (hair whose alpha never
+  reaches a half was cut away whole).
+- Self-test: portraits framed from the model's broad side (height to the screen's height, width to its width), and of the
+  places tried the one where the model covers most of the screen is used (the share of its own box favoured edge-on views).
+
 ## 0.1.7
 - Parts whose base picture is see-through in places (feathers, hair, cloth cards; glTF MASK/BLEND materials) are cut out
   where its alpha is under a half (new spec field `AlphaClip`, on). Bundles keep no transparency, so they were drawn as

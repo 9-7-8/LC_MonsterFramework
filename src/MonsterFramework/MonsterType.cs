@@ -236,12 +236,14 @@ namespace MonsterFramework
                             mat.SetColor("_EmissiveColor", glow.maxColorComponent > 0.001f ? glow : Color.white);
                         }
                         if (spec.DoubleSided) DoubleSide(mat);
-                        bool hide = spec.HiddenMaterials != null && spec.HiddenMaterials.Any(h => !string.IsNullOrEmpty(h) && src.name.IndexOf(h, StringComparison.OrdinalIgnoreCase) >= 0);
-                        float open = hide ? 1f : spec.AlphaClip ? SeeThrough(mat.GetTexture("_BaseColorMap")) : 0f;
+                        // a hidden material's name is matched whole or at its end, case ignored ("material0" is "Monster_M02material0" but
+                        // not "Monster_M01MainMaterial001": a match anywhere hid the prowler's body in render run 15)
+                        bool hide = spec.HiddenMaterials != null && spec.HiddenMaterials.Any(h => !string.IsNullOrEmpty(h) && src.name.EndsWith(h.Trim(), StringComparison.OrdinalIgnoreCase));
+                        var (open, cut) = hide ? (1f, 0.5f) : spec.AlphaClip ? SeeThrough(mat.GetTexture("_BaseColorMap")) : (0f, 0.5f);
                         if (hide || open >= 0.1f)
                         {
-                            AlphaClipOn(mat, hide);
-                            Plugin.Log.LogInfo(hide ? $"{spec.Name}: material {src.name} hidden (HiddenMaterials)" : $"{spec.Name}: material {src.name} is cut out where its picture is see-through ({open:P0} of it)");
+                            AlphaClipOn(mat, hide, cut);
+                            Plugin.Log.LogInfo(hide ? $"{spec.Name}: material {src.name} hidden (HiddenMaterials)" : $"{spec.Name}: material {src.name} is cut out where its picture is see-through ({open:P0} of it, alpha under {cut:0.00})");
                         }
                         // metal and smoothness capped only when the monster asks (a mask map's values are scaled by the remap
                         // ranges); left alone by default, as capping every model washed out the right ones (render run 12)
@@ -264,14 +266,15 @@ namespace MonsterFramework
             }
         }
 
-        static readonly Dictionary<Texture, float> seeThrough = new Dictionary<Texture, float>();
-        /// <summary>The share of a picture whose alpha is under a half, read on the graphics card (bundle pictures aren't
-        /// readable); 0 for none, or a picture without alpha.</summary>
-        static float SeeThrough(Texture t)
+        static readonly Dictionary<Texture, (float share, float cut)> seeThrough = new Dictionary<Texture, (float, float)>();
+        /// <summary>The share of a picture that is see-through, read on the graphics card (bundle pictures aren't readable),
+        /// and the alpha it is cut at: a half, or a third of the picture's highest alpha when that is low (the grimhound's
+        /// hair, alpha at most 0.45 and cut at 0.15 in its file, was cut away whole at a half in render run 15).</summary>
+        static (float share, float cut) SeeThrough(Texture t)
         {
-            if (t == null) return 0f;
+            if (t == null) return (0f, 0.5f);
             if (seeThrough.TryGetValue(t, out var v)) return v;
-            v = 0f;
+            v = (0f, 0.5f);
             var rt = RenderTexture.GetTemporary(64, 64, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
             var was = RenderTexture.active;
             try
@@ -280,9 +283,11 @@ namespace MonsterFramework
                 RenderTexture.active = rt;
                 var read = new Texture2D(64, 64, TextureFormat.RGBA32, false, true);
                 read.ReadPixels(new Rect(0, 0, 64, 64), 0, 0); read.Apply();
-                var px = read.GetPixels32(); int under = 0;
-                foreach (var c in px) if (c.a < 128) under++;
-                v = (float)under / px.Length;
+                var px = read.GetPixels32(); int under = 0, top = 0;
+                foreach (var c in px) top = Math.Max(top, c.a);
+                float cut = Mathf.Min(0.5f, top / 255f / 3f);
+                foreach (var c in px) if (c.a / 255f < cut) under++;
+                v = ((float)under / px.Length, cut);
                 UnityEngine.Object.Destroy(read);
             }
             catch (Exception x) { Plugin.Log.LogDebug($"reading the alpha of {t.name}: {x.Message}"); }
@@ -293,11 +298,11 @@ namespace MonsterFramework
 
         /// <summary>Cuts an HDRP/Lit material out where its base alpha is under a half (as the game's own alpha-tested
         /// materials do); hidden: cut out everywhere.</summary>
-        static void AlphaClipOn(Material mat, bool hidden)
+        static void AlphaClipOn(Material mat, bool hidden, float cut)
         {
             mat.SetFloat("_AlphaCutoffEnable", 1f);
-            mat.SetFloat("_AlphaCutoff", 0.5f);
-            if (mat.HasProperty("_AlphaCutoffShadow")) mat.SetFloat("_AlphaCutoffShadow", 0.5f);
+            mat.SetFloat("_AlphaCutoff", cut);
+            if (mat.HasProperty("_AlphaCutoffShadow")) mat.SetFloat("_AlphaCutoffShadow", cut);
             mat.EnableKeyword("_ALPHATEST_ON");
             mat.renderQueue = 2450;
             // the game's build carries alpha-tested HDRP/Lit with double sides and a normal map (its leaves), or with a mask

@@ -49,9 +49,9 @@ namespace MonsterFramework
         /// <summary>Parts whose base picture is see-through in places (feathers, hair, cloth cards, a glTF MASK or BLEND
         /// material) are cut out where the picture's alpha is under a half; the bundle keeps no transparency, so they were drawn
         /// as solid dark cards (render run 14: the tribal bug's feathers and the woman titan's cloth hid them). On when at
-        /// least a tenth of the picture is see-through.</summary>
+        /// least a tenth of the picture is see-through; cut at a half, or a third of the picture's highest alpha when that is low.</summary>
         public bool AlphaClip = true;
-        /// <summary>Materials not to draw at all, by part of their name (case ignored): helper or proxy shapes that are fully
+        /// <summary>Materials not to draw at all, by their whole name or its end (case ignored): helper or proxy shapes that are fully
         /// see-through in the source file but come out solid (the prowler's "material0" parts).</summary>
         public string[] HiddenMaterials = new string[0];
         /// <summary>Hits to kill it with a shovel (a shovel hit is 1, a shotgun blast more).</summary>
