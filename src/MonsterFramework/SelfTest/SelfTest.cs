@@ -571,6 +571,11 @@ namespace MonsterFramework
                         Check(x.MaxHealth == t.Health.Value && x.Mechanic != null == (t.Spec.Mechanic != null), $"{t.Name}: health and mechanic", $"{x.MaxHealth}, mechanic {x.Mechanic?.GetType().Name ?? "none"}");
                         Check(!Hooks.EcdaHandles(x) && (!Hooks.HunterPresent || Hooks.HunterCounts(x)), $"{t.Name}: hooked up (EverythingCanDie leaves it alone, Extermination Crew counts it)");
                         x.stunNormalizedTimer = 4f;   // holds still for its portrait
+                        // which parts the framework switched off, and the drawn size, now: once the body is made,
+                        // Extermination Crew switches the corpse's renderers off (Bodies.cs), so later every part reads as off
+                        // and the model as 0 m (render run 11: all 21 body checks failed that way)
+                        var offAtSpawn = xm != null ? xm.GetComponentsInChildren<Renderer>(true).Where(r => !r.enabled).Select(r => r.name).ToList() : new List<string>();
+                        float aliveSize = xm != null ? Drawn(xm).size.magnitude : 0f;
                         if (xm != null) { yield return new WaitForSeconds(0.3f); CheckDrawn(t, x, xm); yield return CheckGpu(t, xm); }
                         yield return Shot(x.gameObject, xm != null ? xm : x.transform, MonsterType.Norm(t.Name) + "-alive", t.Name, true);
                         Fact($"{t.Name}'s look: {Api.DescribeLook(x)}");
@@ -608,12 +613,11 @@ namespace MonsterFramework
                             {
                                 // Extermination Crew bakes the body from the model's switched-on renderers only, so a stray part
                                 // switched off by the framework isn't copied; the body should be about the size of the model
-                                var off = xm.GetComponentsInChildren<Renderer>(true).Where(r => !r.enabled).Select(r => r.name).ToList();
                                 var bodyNames = body.GetComponentsInChildren<Renderer>(true).Select(r => r.name + "/" + (r.GetComponent<MeshFilter>()?.sharedMesh?.name ?? "")).ToList();
-                                var copied = off.Where(o => bodyNames.Any(bn => bn.Contains(o))).ToList();
-                                var bb = Drawn(body.transform); var alive = Drawn(xm);
-                                Fact($"{t.Name}'s body: {bodyNames.Count} renderers, {bb.size.magnitude:0.00} m (the model {alive.size.magnitude:0.00} m); switched-off parts: {(off.Count == 0 ? "none" : string.Join(", ", off))}");
-                                Check(copied.Count == 0, $"{t.Name}: its body copies no switched-off part", copied.Count == 0 ? $"{off.Count} switched off" : string.Join(", ", copied));
+                                var copied = offAtSpawn.Where(o => bodyNames.Any(bn => bn.Split('/').Any(part => part == o || part.StartsWith(o + " ") || part.StartsWith(o + "(")))).ToList();
+                                var bb = Drawn(body.transform);
+                                Fact($"{t.Name}'s body: {bodyNames.Count} renderers, {bb.size.magnitude:0.00} m (the model alive {aliveSize:0.00} m); switched off at spawn: {(offAtSpawn.Count == 0 ? "none" : string.Join(", ", offAtSpawn))}; body parts: {string.Join(", ", bodyNames.Take(8))}");
+                                Check(copied.Count == 0, $"{t.Name}: its body copies no switched-off part", copied.Count == 0 ? $"{offAtSpawn.Count} switched off at spawn" : string.Join(", ", copied));
                             }
                             if (body != null) yield return Shot(body.gameObject, body.transform, MonsterType.Norm(t.Name) + "-body", t.Name + " (body)", false);
                         }

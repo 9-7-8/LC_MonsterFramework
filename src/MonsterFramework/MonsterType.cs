@@ -162,7 +162,7 @@ namespace MonsterFramework
             // the rig at 1:1 scale with its bones in their bind pose (Rig.cs); ToBindPose only when a mesh isn't readable
             var upright = Rig.Normalise(m, Spec.Name) ?? ToBindPose(m);
             m.transform.localRotation = Quaternion.Euler(0f, Spec.ModelTurn, 0f) * upright;
-            Remake(m, Spec.DoubleSided);
+            Remake(m, Spec);
             if (Spec.ModelSize > 0f)
             {
                 var b0 = Bounds(m); float longest = Mathf.Max(b0.size.x, Mathf.Max(b0.size.y, b0.size.z));
@@ -199,7 +199,7 @@ namespace MonsterFramework
 
         /// <summary>A material built into a bundle carries a copy of the shader that this game build may not draw (it shows
         /// magenta), so every material is made again on the game's own HDRP/Lit, keeping its textures, colour and finish.</summary>
-        static void Remake(GameObject m, bool doubleSided)
+        static void Remake(GameObject m, MonsterSpec spec)
         {
             var lit = Shader.Find("HDRP/Lit");
             if (lit == null) { Plugin.Log.LogWarning("The game's HDRP/Lit shader wasn't found: models keep their own materials"); return; }
@@ -235,7 +235,12 @@ namespace MonsterFramework
                             var glow = src.HasProperty("_EmissiveColor") ? src.GetColor("_EmissiveColor") : Color.black;
                             mat.SetColor("_EmissiveColor", glow.maxColorComponent > 0.001f ? glow : Color.white);
                         }
-                        if (doubleSided) DoubleSide(mat);
+                        if (spec.DoubleSided) DoubleSide(mat);
+                        // metal and smoothness capped (a mask map's values are scaled by the remap ranges)
+                        float maxMetal = Mathf.Clamp01(spec.MaxMetal), maxSmooth = Mathf.Clamp01(spec.MaxSmoothness);
+                        mat.SetFloat("_MetallicRemapMin", 0f); mat.SetFloat("_MetallicRemapMax", maxMetal);
+                        mat.SetFloat("_SmoothnessRemapMin", 0f); mat.SetFloat("_SmoothnessRemapMax", maxSmooth);
+                        if (mat.GetTexture("_MaskMap") == null) { mat.SetFloat("_Metallic", Mathf.Min(mat.GetFloat("_Metallic"), maxMetal)); mat.SetFloat("_Smoothness", Mathf.Min(mat.GetFloat("_Smoothness"), maxSmooth)); }
                         remade[src] = mat;
                     }
                     mats[i] = mat;
