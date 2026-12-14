@@ -253,6 +253,26 @@ namespace MonsterFramework
                     else if (bind > 0.05f && baked.size.magnitude < 0.2f * bind) bad.Add($"{r.name}: squashed to {baked.size.magnitude:0.000} m (bind pose {bind:0.00} m)");
                 }
                 Check(bad.Count == 0, $"{t.Name}: every skinned part is drawn where its bones say, none squashed", bad.Count == 0 ? $"{skinned} skinned parts" : string.Join("; ", bad.Take(3)) + (bad.Count > 3 ? $" (+{bad.Count - 3} more)" : ""));
+                // each skinned part's drawn shape against its own mesh (its proportions, sorted, so a turn doesn't matter): in its
+                // bind pose a part should keep its mesh's shape (render run 16: the ditch dog's body, 0.9 m tall in its file,
+                // was drawn flat under its membranes)
+                var reshaped = new List<string>(); var shapes = new List<string>();
+                foreach (var (r, baked, bind) in parts)
+                {
+                    if (!(r is SkinnedMeshRenderer sk) || sk.sharedMesh == null) continue;
+                    var ms = Vector3.Scale(sk.sharedMesh.bounds.size, sk.transform.lossyScale);
+                    float[] Sorted(Vector3 v) { var a = new[] { Mathf.Abs(v.x), Mathf.Abs(v.y), Mathf.Abs(v.z) }; System.Array.Sort(a); return a; }
+                    var sb = Sorted(baked.size); var sm = Sorted(ms);
+                    if (sb[2] < 0.05f || sm[2] < 1e-5f) continue;
+                    float worst = 0f;
+                    for (int k = 0; k < 2; k++) worst = Mathf.Max(worst, Mathf.Abs(sb[k] / sb[2] - sm[k] / sm[2]));
+                    string d = $"{r.name} drawn {baked.size.x:0.00} x {baked.size.y:0.00} x {baked.size.z:0.00}, its mesh {ms.x:0.00} x {ms.y:0.00} x {ms.z:0.00}";
+                    shapes.Add(d);
+                    if (worst > 0.25f) reshaped.Add(d);
+                }
+                if (shapes.Count > 0) Fact($"{t.Name}: part shapes: " + string.Join("; ", shapes.Take(8)));
+                if (reshaped.Count > 0) Warn($"{t.Name}: every skinned part keeps its own mesh's proportions", string.Join("; ", reshaped.Take(4)));
+                else Check(true, $"{t.Name}: every skinned part keeps its own mesh's proportions", $"{shapes.Count} parts");
 
                 // no part strays from the bones it hangs on (render run 9: the lurker's 929-unit Object_15 under bones spanning
                 // 3 units). Measured against the skeleton (the bones that move vertices), not against the part with most vertices:
@@ -489,8 +509,17 @@ namespace MonsterFramework
                 var c0 = Me.gameplayCamera;
                 float vt = Mathf.Tan(Mathf.Max(10f, c0.fieldOfView * 0.5f) * Mathf.Deg2Rad), ht = vt * Mathf.Max(0.5f, c0.aspect);
                 float wide = Mathf.Max(b.extents.x, b.extents.z), deep = Mathf.Min(b.extents.x, b.extents.z);
-                float dist = Mathf.Clamp(Mathf.Max(b.extents.y / vt, wide / ht) * 1.15f + deep, 1.5f, 8f);
+                // the camera's eye is about 1.6 m up and looks at the box's centre: the full height, with a margin, has to fit
+                // above and below that line too (render run 16: the woman titan cut off at the bottom)
+                float eye = Mathf.Max(0f, keep.transform.position.y + 1.6f - b.center.y);
+                float dist = Mathf.Clamp(Mathf.Max((b.extents.y + eye * 0.5f) / vt, wide / ht) * 1.3f + deep, 1.8f, 8f);
+                float oldDist = Mathf.Clamp(b.extents.magnitude / vt * 1.15f, 2.5f, 8f);   // 0.1.7's framing, the fallback
                 float floor = keep.transform.position.y;
+                // the monster is held still through the whole portrait: the places tried take seconds, and a stun of 4 s ran
+                // out, so it walked off and the picture showed the empty spot (render run 16: the scaffold at 1%, the titan)
+                var ai = keep.GetComponent<EnemyAI>();
+                void Hold() { if (ai != null) ai.stunNormalizedTimer = Mathf.Max(ai.stunNormalizedTimer, 3f); }
+                Hold();
                 var views = Views(b, floor, dist);
                 if (views.Count == 0)
                 {
@@ -505,6 +534,7 @@ namespace MonsterFramework
                     Vector3 pick = views[0]; float best = -1f; var tried = new List<string>();
                     foreach (var at in views.Take(4))
                     {
+                        Hold();
                         yield return StandAt(at, b.center);
                         yield return Seen(model, b, who, false);
                         // judged by how much of the screen the model covers: the share of its own box favoured edge-on views
@@ -513,8 +543,26 @@ namespace MonsterFramework
                         if (seenCover > best) { best = seenCover; pick = at; }
                     }
                     Fact($"{who}: portrait places tried ({views.Count} clear in the same room): " + string.Join(", ", tried));
+                    Hold();
                     yield return StandAt(pick, b.center);
+                    var now = Drawn(model);
+                    if (now.size != Vector3.zero && Vector3.Distance(now.center, b.center) > 0.3f)
+                    {
+                        Fact($"{who}: it moved {Vector3.Distance(now.center, b.center):0.00} m while the places were tried; aimed where it is now");
+                        b = now; Face(b.center);
+                        yield return new WaitForSeconds(0.2f);
+                    }
+                    // a sanity check on the chosen place: if the model covers much less of the screen there than it did when
+                    // tried, the 0.1.7 framing (further back, from any clear side) is used
+                    yield return Seen(model, b, who, false);
+                    if (seenCover < 0.5f * best)
+                    {
+                        Fact($"{who}: from the chosen place it covers {seenCover:P1} of the screen (tried: {best:P1}); back to the wider framing");
+                        Hold();
+                        yield return LookFrom(new Vector3(b.center.x, floor, b.center.z), Mathf.Max(0.1f, b.center.y - floor), oldDist);
+                    }
                 }
+                Hold();
                 CheckAim(who, b, asCheck);
                 yield return Picture(name);
                 if (asCheck) yield return Seen(model, b, who);
