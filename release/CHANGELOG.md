@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.10
+- Self-test: the screen check also measures the model against its own outline on screen (from its drawn vertices), so a
+  tall, thin model isn't failed for filling little of its box: it passes at 12% of the box or 30% of the outline.
+- Self-test: when no portrait place meets every rule, places with a clear line to the centre and three box corners, in
+  any room, are tried before the old fallback.
+
 ## 0.1.9
 - Self-test portraits: the monster is held still through all the places tried (its stun ran out and it walked off, so
   pictures showed the empty spot); the framing fits the full height with a margin above and below the eye line; if the

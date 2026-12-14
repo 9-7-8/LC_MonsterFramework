@@ -202,7 +202,7 @@ namespace MonsterFramework
             /// <summary>Where a model is really drawn, in world space: every skinned vertex as its bones pose it now (BakeMesh)
             /// and every plain mesh's vertices (zero size if none). <paramref name="parts"/> gets each renderer's own box and,
             /// for a skinned one, the size of its bind-pose mesh.</summary>
-            static Bounds Drawn(Transform model, List<(Renderer r, Bounds baked, float bind)> parts = null)
+            static Bounds Drawn(Transform model, List<(Renderer r, Bounds baked, float bind)> parts = null, List<Vector3> points = null)
             {
                 bool any = false; var all = new Bounds();
                 foreach (var r in model.GetComponentsInChildren<Renderer>())
@@ -224,6 +224,7 @@ namespace MonsterFramework
                     if (v == null || v.Length == 0) continue;
                     var b = new Bounds(to.MultiplyPoint3x4(v[0]), Vector3.zero);
                     for (int i = 1; i < v.Length; i++) b.Encapsulate(to.MultiplyPoint3x4(v[i]));
+                    if (points != null) { int step = Math.Max(1, v.Length / 8000); for (int i = 0; i < v.Length; i += step) points.Add(to.MultiplyPoint3x4(v[i])); }
                     parts?.Add((r, b, bind));
                     if (!any) { all = b; any = true; } else all.Encapsulate(b);
                 }
@@ -451,7 +452,7 @@ namespace MonsterFramework
             /// longer than the straight line), the camera not inside anything, a clear line to the box's centre and to at
             /// least six of its eight corners, the model's broad side towards the camera, and as near the distance that frames
             /// the box as there's room for (render run 14: portraits from other rooms, through walls and pipes).</summary>
-            static List<Vector3> Views(Bounds b, float floor, float dist)
+            static List<Vector3> Views(Bounds b, float floor, float dist, bool strict = true)
             {
                 var mask = StartOfRound.Instance.collidersAndRoomMaskAndDefault;
                 var spot = new Vector3(b.center.x, floor, b.center.z);
@@ -468,7 +469,7 @@ namespace MonsterFramework
                         if (!UnityEngine.AI.NavMesh.SamplePosition(want, out var nh, 0.8f, UnityEngine.AI.NavMesh.AllAreas)) continue;
                         var at = nh.position; var cam = at + Vector3.up * eye;
                         if (Physics.CheckSphere(cam, 0.25f, mask, QueryTriggerInteraction.Ignore)) continue;
-                        if (home.hit)
+                        if (strict && home.hit)
                         {
                             if (!UnityEngine.AI.NavMesh.CalculatePath(at, home.position, UnityEngine.AI.NavMesh.AllAreas, path) || path.status != UnityEngine.AI.NavMeshPathStatus.PathComplete) continue;
                             float walk = 0f; for (int k = 1; k < path.corners.Length; k++) walk += Vector3.Distance(path.corners[k - 1], path.corners[k]);
@@ -481,7 +482,7 @@ namespace MonsterFramework
                             var corner = b.center + 0.85f * Vector3.Scale(b.extents, new Vector3((c & 1) == 0 ? -1 : 1, (c & 2) == 0 ? -1 : 1, (c & 4) == 0 ? -1 : 1));
                             if (!Physics.Linecast(cam, corner, mask, QueryTriggerInteraction.Ignore)) clear++;
                         }
-                        if (clear < 6) continue;
+                        if (clear < (strict ? 6 : 3)) continue;
                         var dir = at - spot; dir.y = 0f;
                         float broad = dir.sqrMagnitude > 1e-4f ? (Mathf.Abs(dir.normalized.z) * sx + Mathf.Abs(dir.normalized.x) * sz) / sm : 0.5f;
                         float frame = Mathf.Clamp01(1f - Mathf.Abs(Vector3.Distance(at, spot) - dist) / dist);
@@ -521,6 +522,13 @@ namespace MonsterFramework
                 void Hold() { if (ai != null) ai.stunNormalizedTimer = Mathf.Max(ai.stunNormalizedTimer, 3f); }
                 Hold();
                 var views = Views(b, floor, dist);
+                if (views.Count == 0)
+                {
+                    // nowhere meets every rule (a narrow or foggy spot, a body lying on the floor): fewer clear corners and any
+                    // room will do, still judged on screen (render run 17: the lurker shot from wherever, in fog, at 7%)
+                    views = Views(b, floor, dist, false);
+                    if (views.Count > 0) Fact($"{who}: no place met every rule; {views.Count} with a clear line to its centre and three corners");
+                }
                 if (views.Count == 0)
                 {
                     Fact($"{who}: no clear place in the same room to take its portrait from; from wherever there's a line to it");
@@ -587,6 +595,17 @@ namespace MonsterFramework
                     x0 = Mathf.Min(x0, p.x); x1 = Mathf.Max(x1, p.x); y0 = Mathf.Min(y0, p.y); y1 = Mathf.Max(y1, p.y);
                 }
                 x0 = Mathf.Clamp01(x0); x1 = Mathf.Clamp01(x1); y0 = Mathf.Clamp01(y0); y1 = Mathf.Clamp01(y1);
+                // the model's own outline on screen, roughly: the cells of a coarse grid its drawn vertices fall in (a tall, thin
+                // model fills little of its box; render run 17: the titans and the tribal bug clearly drawn at 5-8% of it)
+                const int GW = 64, GH = 36;
+                var cells = new bool[GW * GH];
+                var pts = new List<Vector3>(); Drawn(model, null, pts);
+                foreach (var q in pts)
+                {
+                    var vp = cam.WorldToViewportPoint(q);
+                    if (vp.z <= 0f || vp.x < 0f || vp.x >= 1f || vp.y < 0f || vp.y >= 1f) continue;
+                    cells[(int)(vp.y * GH) * GW + (int)(vp.x * GW)] = true;
+                }
                 var shown = model.GetComponentsInChildren<Renderer>().Where(r => r.enabled).ToList();
                 Texture2D on = null, off = null;
                 yield return new WaitForEndOfFrame();
@@ -603,7 +622,7 @@ namespace MonsterFramework
                     yield break;
                 }
                 var a = on.GetPixels32(); var z = off.GetPixels32(); int w = on.width, h = on.height;
-                int inBox = 0, boxPx = 0, outBox = 0, outPx = 0; double cx = 0, cy = 0; int changed = 0;
+                int inBox = 0, boxPx = 0, outBox = 0, outPx = 0, inShape = 0, shapePx = 0; double cx = 0, cy = 0; int changed = 0;
                 for (int y = 0; y < h; y += 2)
                     for (int x = 0; x < w; x += 2)
                     {
@@ -613,17 +632,21 @@ namespace MonsterFramework
                         bool inside = u >= x0 && u <= x1 && v >= y0 && v <= y1;
                         bool hit = d > 16;
                         if (inside) { boxPx++; if (hit) inBox++; } else { outPx++; if (hit) outBox++; }
+                        if (cells[Math.Min(GH - 1, (int)(v * GH)) * GW + Math.Min(GW - 1, (int)(u * GW))]) { shapePx++; if (hit) inShape++; }
                         if (hit) { changed++; cx += u; cy += v; }
                     }
                 Object.Destroy(on); Object.Destroy(off);
                 float fin = boxPx > 0 ? (float)inBox / boxPx : 0f, fout = outPx > 0 ? (float)outBox / outPx : 0f;
+                float fshape = shapePx > 0 ? (float)inShape / shapePx : 0f;
                 seenShare = fin; seenCover = boxPx + outPx > 0 ? (float)inBox / (boxPx + outPx) : 0f;
                 if (!report) yield break;
                 string where = changed > 0 ? $"changed pixels centred at ({cx / changed:0.00}, {cy / changed:0.00})" : "no pixel changed";
                 // render run 13: models drawn well changed 13-32% of their box; ones hard to make out 4-11%
                 string name = $"{who}: the graphics card draws it where its drawn mesh is, and it can be made out (the screen with and without it)";
-                string detail = $"{fin:P0} of the box it should fill ({x0:0.00}-{x1:0.00}, {y0:0.00}-{y1:0.00}) changed, {fout:P1} of the rest; {where}; FAIL under 9%, WARN under 12%";
-                if (fin >= 0.09f && fin < 0.12f) Warn(name, detail); else Check(fin >= 0.12f, name, detail);
+                // passes on either measure: 12% of its box, or 30% of its own outline (WARN from 9% / 22%)
+                string detail = $"{fin:P0} of the box it should fill ({x0:0.00}-{x1:0.00}, {y0:0.00}-{y1:0.00}) and {fshape:P0} of its own outline changed, {fout:P1} of the rest; {where}; passes at 12% of the box or 30% of the outline, WARN from 9% / 22%";
+                bool pass = fin >= 0.12f || fshape >= 0.30f, warn = fin >= 0.09f || fshape >= 0.22f;
+                if (!pass && warn) Warn(name, detail); else Check(pass, name, detail);
             }
 
             IEnumerator Moon(bool lan)
