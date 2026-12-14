@@ -236,6 +236,13 @@ namespace MonsterFramework
                             mat.SetColor("_EmissiveColor", glow.maxColorComponent > 0.001f ? glow : Color.white);
                         }
                         if (spec.DoubleSided) DoubleSide(mat);
+                        bool hide = spec.HiddenMaterials != null && spec.HiddenMaterials.Any(h => !string.IsNullOrEmpty(h) && src.name.IndexOf(h, StringComparison.OrdinalIgnoreCase) >= 0);
+                        float open = hide ? 1f : spec.AlphaClip ? SeeThrough(mat.GetTexture("_BaseColorMap")) : 0f;
+                        if (hide || open >= 0.1f)
+                        {
+                            AlphaClipOn(mat, hide);
+                            Plugin.Log.LogInfo(hide ? $"{spec.Name}: material {src.name} hidden (HiddenMaterials)" : $"{spec.Name}: material {src.name} is cut out where its picture is see-through ({open:P0} of it)");
+                        }
                         // metal and smoothness capped only when the monster asks (a mask map's values are scaled by the remap
                         // ranges); left alone by default, as capping every model washed out the right ones (render run 12)
                         float maxMetal = Mathf.Clamp01(spec.MaxMetal), maxSmooth = Mathf.Clamp01(spec.MaxSmoothness);
@@ -255,6 +262,48 @@ namespace MonsterFramework
                 }
                 r.sharedMaterials = mats;
             }
+        }
+
+        static readonly Dictionary<Texture, float> seeThrough = new Dictionary<Texture, float>();
+        /// <summary>The share of a picture whose alpha is under a half, read on the graphics card (bundle pictures aren't
+        /// readable); 0 for none, or a picture without alpha.</summary>
+        static float SeeThrough(Texture t)
+        {
+            if (t == null) return 0f;
+            if (seeThrough.TryGetValue(t, out var v)) return v;
+            v = 0f;
+            var rt = RenderTexture.GetTemporary(64, 64, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
+            var was = RenderTexture.active;
+            try
+            {
+                Graphics.Blit(t, rt);
+                RenderTexture.active = rt;
+                var read = new Texture2D(64, 64, TextureFormat.RGBA32, false, true);
+                read.ReadPixels(new Rect(0, 0, 64, 64), 0, 0); read.Apply();
+                var px = read.GetPixels32(); int under = 0;
+                foreach (var c in px) if (c.a < 128) under++;
+                v = (float)under / px.Length;
+                UnityEngine.Object.Destroy(read);
+            }
+            catch (Exception x) { Plugin.Log.LogDebug($"reading the alpha of {t.name}: {x.Message}"); }
+            finally { RenderTexture.active = was; RenderTexture.ReleaseTemporary(rt); }
+            seeThrough[t] = v;
+            return v;
+        }
+
+        /// <summary>Cuts an HDRP/Lit material out where its base alpha is under a half (as the game's own alpha-tested
+        /// materials do); hidden: cut out everywhere.</summary>
+        static void AlphaClipOn(Material mat, bool hidden)
+        {
+            mat.SetFloat("_AlphaCutoffEnable", 1f);
+            mat.SetFloat("_AlphaCutoff", 0.5f);
+            if (mat.HasProperty("_AlphaCutoffShadow")) mat.SetFloat("_AlphaCutoffShadow", 0.5f);
+            mat.EnableKeyword("_ALPHATEST_ON");
+            mat.renderQueue = 2450;
+            // the game's build carries alpha-tested HDRP/Lit with double sides and a normal map (its leaves), or with a mask
+            // map one-sided (the hoarding bug), but not all three: the mask map goes (cut-out cards are cloth, hair, feathers)
+            if (mat.IsKeywordEnabled("_DOUBLESIDED_ON") && mat.GetTexture("_MaskMap") != null) { mat.SetTexture("_MaskMap", null); mat.DisableKeyword("_MASKMAP"); mat.SetFloat("_Metallic", 0f); mat.SetFloat("_Smoothness", Mathf.Min(mat.GetFloat("_Smoothness"), 0.3f)); }
+            if (hidden) { var c = mat.GetColor("_BaseColor"); c.a = 0f; mat.SetColor("_BaseColor", c); }
         }
 
         /// <summary>Makes an HDRP/Lit material draw both sides, with the back's normals mirrored: the same settings as the

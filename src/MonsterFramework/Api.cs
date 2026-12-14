@@ -46,6 +46,14 @@ namespace MonsterFramework
         /// reflections in the game's dark rooms. Capping every model by default washed out models that were right (render
         /// run 12: the bullet ant and the crabulb's bulb turned pale), so it is a per-monster choice.</summary>
         public float MaxMetal = 1f, MaxSmoothness = 1f;
+        /// <summary>Parts whose base picture is see-through in places (feathers, hair, cloth cards, a glTF MASK or BLEND
+        /// material) are cut out where the picture's alpha is under a half; the bundle keeps no transparency, so they were drawn
+        /// as solid dark cards (render run 14: the tribal bug's feathers and the woman titan's cloth hid them). On when at
+        /// least a tenth of the picture is see-through.</summary>
+        public bool AlphaClip = true;
+        /// <summary>Materials not to draw at all, by part of their name (case ignored): helper or proxy shapes that are fully
+        /// see-through in the source file but come out solid (the prowler's "material0" parts).</summary>
+        public string[] HiddenMaterials = new string[0];
         /// <summary>Hits to kill it with a shovel (a shovel hit is 1, a shotgun blast more).</summary>
         public int Health = 3;
         /// <summary>Damage per hit on a player (100 = a full-health player).</summary>
