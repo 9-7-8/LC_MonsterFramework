@@ -473,16 +473,17 @@ namespace MonsterFramework
                         {
                             if (!UnityEngine.AI.NavMesh.CalculatePath(at, home.position, UnityEngine.AI.NavMesh.AllAreas, path) || path.status != UnityEngine.AI.NavMeshPathStatus.PathComplete) continue;
                             float walk = 0f; for (int k = 1; k < path.corners.Length; k++) walk += Vector3.Distance(path.corners[k - 1], path.corners[k]);
-                            if (walk > 1.4f * Vector3.Distance(at, home.position) + 1f) continue;
+                            if (walk > 1.6f * Vector3.Distance(at, home.position) + 2f) continue;
                         }
                         if (Physics.Linecast(cam, b.center, mask, QueryTriggerInteraction.Ignore)) continue;
                         int clear = 0;
                         for (int c = 0; c < 8; c++)
                         {
-                            var corner = b.center + 0.85f * Vector3.Scale(b.extents, new Vector3((c & 1) == 0 ? -1 : 1, (c & 2) == 0 ? -1 : 1, (c & 4) == 0 ? -1 : 1));
+                            var corner = b.center + 0.7f * Vector3.Scale(b.extents, new Vector3((c & 1) == 0 ? -1 : 1, (c & 2) == 0 ? -1 : 1, (c & 4) == 0 ? -1 : 1));
                             if (!Physics.Linecast(cam, corner, mask, QueryTriggerInteraction.Ignore)) clear++;
                         }
-                        if (clear < (strict ? 6 : 3)) continue;
+                        // loosened after render run 18 (21 shots, most of them of dead monsters lying on the floor, met no rule)
+                        if (clear < (strict ? 5 : 3)) continue;
                         var dir = at - spot; dir.y = 0f;
                         float broad = dir.sqrMagnitude > 1e-4f ? (Mathf.Abs(dir.normalized.z) * sx + Mathf.Abs(dir.normalized.x) * sz) / sm : 0.5f;
                         float frame = Mathf.Clamp01(1f - Mathf.Abs(Vector3.Distance(at, spot) - dist) / dist);
@@ -540,15 +541,18 @@ namespace MonsterFramework
                     // the best few places tried, each judged by how much of the model really shows on screen (pipes and
                     // railings without colliders block the view as much as walls)
                     Vector3 pick = views[0]; float best = -1f; var tried = new List<string>();
-                    foreach (var at in views.Take(4))
+                    foreach (var at in views.Take(5))
                     {
                         Hold();
                         yield return StandAt(at, b.center);
                         yield return Seen(model, b, who, false);
                         // judged by how much of the screen the model covers: the share of its own box favoured edge-on views
                         // of flat models (render run 15: the hell demon a thin line, 12% of a narrow box)
-                        tried.Add($"{seenCover:P1} of the screen ({seenShare:P0} of its box) from {Vector3.Distance(at, b.center):0.0} m");
-                        if (seenCover > best) { best = seenCover; pick = at; }
+                        // a place where part of it is hidden (render run 18: the titan half behind a pillar, 20% of its outline)
+                        // loses to one where its outline shows whole: the screen it covers, weighted by its outline seen
+                        float score = seenCover * (0.25f + Mathf.Max(0f, seenShape));
+                        tried.Add($"{seenCover:P1} of the screen, {seenShape:P0} of its outline from {Vector3.Distance(at, b.center):0.0} m");
+                        if (score > best) { best = score; pick = at; }
                     }
                     Fact($"{who}: portrait places tried ({views.Count} clear in the same room): " + string.Join(", ", tried));
                     Hold();
@@ -563,9 +567,10 @@ namespace MonsterFramework
                     // a sanity check on the chosen place: if the model covers much less of the screen there than it did when
                     // tried, the 0.1.7 framing (further back, from any clear side) is used
                     yield return Seen(model, b, who, false);
-                    if (seenCover < 0.5f * best)
+                    float again = seenCover * (0.25f + Mathf.Max(0f, seenShape));
+                    if (again < 0.5f * best)
                     {
-                        Fact($"{who}: from the chosen place it covers {seenCover:P1} of the screen (tried: {best:P1}); back to the wider framing");
+                        Fact($"{who}: from the chosen place it scores {again:0.000} (tried: {best:0.000}); back to the wider framing");
                         Hold();
                         yield return LookFrom(new Vector3(b.center.x, floor, b.center.z), Mathf.Max(0.1f, b.center.y - floor), oldDist);
                     }
@@ -582,10 +587,10 @@ namespace MonsterFramework
             /// the box the drawn mesh projects to. Render run 12 passed every check on the CPU (baked vertices, Unity's own
             /// boxes, the read-back vertex shapes, a clear line of sight) while the titan, the woman titan, the hell demon and
             /// the empire dragon were nowhere in their pictures.</summary>
-            static float seenShare, seenCover;
+            static float seenShare, seenCover, seenShape;
             IEnumerator Seen(Transform model, Bounds b, string who, bool report = true)
             {
-                seenShare = -1f; seenCover = -1f;
+                seenShare = -1f; seenCover = -1f; seenShape = -1f;
                 var cam = Me.gameplayCamera;
                 float x0 = 1f, x1 = 0f, y0 = 1f, y1 = 0f;
                 for (int i = 0; i < 8; i++)
@@ -638,7 +643,7 @@ namespace MonsterFramework
                 Object.Destroy(on); Object.Destroy(off);
                 float fin = boxPx > 0 ? (float)inBox / boxPx : 0f, fout = outPx > 0 ? (float)outBox / outPx : 0f;
                 float fshape = shapePx > 0 ? (float)inShape / shapePx : 0f;
-                seenShare = fin; seenCover = boxPx + outPx > 0 ? (float)inBox / (boxPx + outPx) : 0f;
+                seenShape = fshape; seenShare = fin; seenCover = boxPx + outPx > 0 ? (float)inBox / (boxPx + outPx) : 0f;
                 if (!report) yield break;
                 string where = changed > 0 ? $"changed pixels centred at ({cx / changed:0.00}, {cy / changed:0.00})" : "no pixel changed";
                 // render run 13: models drawn well changed 13-32% of their box; ones hard to make out 4-11%
