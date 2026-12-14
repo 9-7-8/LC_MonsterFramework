@@ -20,7 +20,7 @@ namespace MonsterFramework
     {
         static string[] Args => Environment.GetCommandLineArgs();
         static bool Has(string a) => Args.Contains(a);
-        static int passes, fails, pictures;
+        static int passes, fails, warns, pictures;
         static bool guard;
         internal static MonsterType Hunter, Skittish;
         static int spawned, hurt, killed, hitPlayer, mechSpawn, mechHurt, mechDeath, lastHitDamage;
@@ -87,7 +87,14 @@ namespace MonsterFramework
         {
             if (ok) passes++; else fails++;
             Plugin.Log.LogInfo($"MF {(ok ? "PASS" : "FAIL")} {name}{(detail != "" ? " (" + detail + ")" : "")}");
-            File.WriteAllText(Path.Combine(Paths.BepInExRootPath, "mf-selftest.txt"), $"passed {passes}\nfailed {fails}\n");
+            File.WriteAllText(Path.Combine(Paths.BepInExRootPath, "mf-selftest.txt"), $"passed {passes}\nfailed {fails}\nwarnings {warns}\n");
+        }
+        /// <summary>A check that passed, but only just: counted as a pass and listed as a warning.</summary>
+        static void Warn(string name, string detail = "")
+        {
+            passes++; warns++;
+            Plugin.Log.LogInfo($"MF WARN {name}{(detail != "" ? " (" + detail + ")" : "")}");
+            File.WriteAllText(Path.Combine(Paths.BepInExRootPath, "mf-selftest.txt"), $"passed {passes}\nfailed {fails}\nwarnings {warns}\n");
         }
 
         class Runner : MonoBehaviour
@@ -140,7 +147,7 @@ namespace MonsterFramework
 
             /// <summary>Stands about <paramref name="dist"/> m from a spot (closer if nothing is open that far), on the side
             /// it's open towards, with the helmet light on, and looks at it.</summary>
-            static IEnumerator LookFrom(Vector3 spot, float up, float dist = 3f)
+            static IEnumerator LookFrom(Vector3 spot, float up, float dist = 3f, Vector3 broad = default)
             {
                 Vector3 best = spot + Vector3.back * dist; float bestScore = -1f;
                 foreach (var d in new[] { dist, dist * 0.75f, dist * 0.5f })
@@ -151,6 +158,13 @@ namespace MonsterFramework
                         if (!UnityEngine.AI.NavMesh.SamplePosition(want, out var nh, 1f, UnityEngine.AI.NavMesh.AllAreas)) continue;
                         if (Physics.Linecast(nh.position + Vector3.up * 1.6f, spot + Vector3.up * up, StartOfRound.Instance.collidersAndRoomMaskAndDefault)) continue;
                         float score = Vector3.Distance(nh.position, spot);
+                        // a flat model (a T-pose, spread wings, a thin long body) seen edge-on is a sliver (render run 13: the
+                        // titans, the hell demon, the empire dragon): from the side it shows most of itself, where there's room
+                        if (broad != default)
+                        {
+                            var dir = nh.position - spot; dir.y = 0f;
+                            if (dir.sqrMagnitude > 1e-4f) { dir.Normalize(); score *= 0.25f + Mathf.Abs(dir.z) * broad.x + Mathf.Abs(dir.x) * broad.z; }
+                        }
                         if (score > bestScore) { bestScore = score; best = nh.position; }
                     }
                     if (bestScore > 0f) break;
@@ -421,7 +435,9 @@ namespace MonsterFramework
                 float half = Mathf.Max(10f, Me.gameplayCamera.fieldOfView * 0.5f) * Mathf.Deg2Rad;
                 float dist = Mathf.Clamp(b.extents.magnitude / Mathf.Tan(half) * 1.15f, 2.5f, 8f);
                 float floor = keep.transform.position.y;
-                yield return LookFrom(new Vector3(b.center.x, floor, b.center.z), Mathf.Max(0.1f, b.center.y - floor), dist);
+                // how much of the model each horizontal view shows: looking along z shows its x side, and the other way round
+                float sx = b.size.x, sz = b.size.z, sm = Mathf.Max(1e-3f, Mathf.Max(sx, sz));
+                yield return LookFrom(new Vector3(b.center.x, floor, b.center.z), Mathf.Max(0.1f, b.center.y - floor), dist, new Vector3(sx / sm, 0f, sz / sm));
                 CheckAim(who, b, asCheck);
                 yield return Picture(name);
                 if (asCheck) yield return Seen(model, b, who);
@@ -475,8 +491,10 @@ namespace MonsterFramework
                 Object.Destroy(on); Object.Destroy(off);
                 float fin = boxPx > 0 ? (float)inBox / boxPx : 0f, fout = outPx > 0 ? (float)outBox / outPx : 0f;
                 string where = changed > 0 ? $"changed pixels centred at ({cx / changed:0.00}, {cy / changed:0.00})" : "no pixel changed";
-                Check(fin >= 0.03f, $"{who}: the graphics card draws it where its drawn mesh is (the screen with and without it)",
-                    $"{fin:P0} of the box it should fill ({x0:0.00}-{x1:0.00}, {y0:0.00}-{y1:0.00}) changed, {fout:P1} of the rest; {where}");
+                // render run 13: models drawn well changed 13-32% of their box; ones hard to make out 4-11%
+                string name = $"{who}: the graphics card draws it where its drawn mesh is, and it can be made out (the screen with and without it)";
+                string detail = $"{fin:P0} of the box it should fill ({x0:0.00}-{x1:0.00}, {y0:0.00}-{y1:0.00}) changed, {fout:P1} of the rest; {where}; FAIL under 9%, WARN under 12%";
+                if (fin >= 0.09f && fin < 0.12f) Warn(name, detail); else Check(fin >= 0.12f, name, detail);
             }
 
             IEnumerator Moon(bool lan)

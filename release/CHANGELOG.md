@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.6
+- A model whose file pose doesn't match its bind pose (a poor upright fit) and that has foot bones is stood up with its
+  feet lowest under the rest of its skeleton. "Feet in the lowest quarter" alone let such a model lie flat or stand on end.
+- Self-test: the screen comparison fails under 9% of the model's box changed and warns under 12%; the portrait camera
+  prefers the model's broad side, so a flat model (a T-pose, spread wings) isn't shot edge-on.
+
 ## 0.1.5
 - Metal and smoothness are no longer capped by default (`MaxMetal` and `MaxSmoothness` now default to 1): the 0.1.4 cap
   washed out models that were right. Set them per monster for a model marked metal all over by mistake.
