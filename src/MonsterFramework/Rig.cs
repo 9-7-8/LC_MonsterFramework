@@ -323,6 +323,26 @@ namespace MonsterFramework
                     }
                 if (best == double.MaxValue) { best = none; turn = Quaternion.identity; }
                 string how = $"{bones.Count} weighted bones" + (feet.Count > 0 ? $", {feet.Count} foot bones kept at the bottom" : "");
+                if (best > PoorFit && feet.Count > 0)
+                {
+                    // the file's pose isn't the bind pose turned, so the fit can't tell which way is up, and "feet in the
+                    // lowest quarter" alone let a model lie flat (render run 13: the woman titan, fit 1.89, lay 2.5 m long)
+                    // or stand on its tail (the ditch dog, fit 1.35): the facing that puts the feet lowest under the rest of the
+                    // skeleton wins, and among those nearly as good the best fit
+                    float Lift(Quaternion q)
+                    {
+                        float lo = float.MaxValue, hi = float.MinValue, all = 0f, fy = 0f;
+                        foreach (var p in a) { float y = (q * p).y; lo = Mathf.Min(lo, y); hi = Mathf.Max(hi, y); all += y; }
+                        foreach (var i in feet) fy += (q * a[i]).y;
+                        return hi - lo > 1e-6f ? (all / a.Count - fy / feet.Count) / (hi - lo) : 0f;
+                    }
+                    var facings = new List<Quaternion>();
+                    foreach (var f in axes) foreach (var u in axes) if (Mathf.Abs(Vector3.Dot(f, u)) <= 0.5f) facings.Add(Quaternion.LookRotation(f, u));
+                    float top = facings.Max(Lift);
+                    var pick = facings.Where(q => Lift(q) >= top - 0.05f).OrderBy(Cost).First();
+                    turn = pick; best = Cost(pick);
+                    how = $"{bones.Count} weighted bones; the file's pose doesn't match, so by its {feet.Count} foot bones lowest under the rest";
+                }
                 if (best > PoorFit && feet.Count == 0)
                 {
                     // the file's pose isn't the bind pose turned (an animation frame far from it): stand the skeleton's line
