@@ -131,6 +131,10 @@ Hard-depend on `nine78.monsterframework`. Best-effort stability: documented, may
   such tiny scales as zero when it inverts a transform, so the graphics card skinned those meshes to a point or to spikes
   while `BakeMesh` (what the fit measured) still showed a 2.5 m body (render check run 8). A mesh that isn't readable keeps
   the old path (`MonsterType.ToBindPose`).
+  Since 0.1.2 each skinned part is drawn with four bone weights a vertex (`SkinnedMeshRenderer.quality = Bone4`): the game's
+  quality setting skins with two, while `BakeMesh` measures with the mesh's four. The model is stood up by the quarter turn
+  that best carries all its bones from the bind pose to the file's own pose (least squares over the 24 quarter-turn
+  facings), and a part more than 8 times the size of the main part (most vertices) is switched off as a stray, with a warning.
 - **AI** (`MonsterAI.cs`, an `EnemyAI`): three states (roam with the game's search routine, chase, flee). The owner decides;
   every computer moves the model. No RPCs of its own: it uses the game's state, hit and kill RPCs, plus one named message
   (`MonsterFramework.Lunge`) so everyone sees a strike, one for sounds (`MonsterFramework.Sound`: event and clip, so
@@ -177,6 +181,10 @@ agrees with the baked vertices and no part is squashed to a point; and each port
 (near the middle of the screen, most of its box in view, no wall between). Portraits stand back far enough for the box to
 fit, set the game's own camera pitch (`cameraUp`; before, every picture was level) and hide other monsters and loose items
 while they're taken.
+Since 0.1.2 it also reads back what the graphics card really draws: each skinned part's GPU vertex buffer
+(`SkinnedMeshRenderer.GetVertexBuffer`) is compared with `BakeMesh` by the distances between pairs of vertices (whatever space
+the buffer is in), once with the game's own skin quality (a FACT line, as evidence) and once as the framework leaves it (the
+check); and the main part (most vertices) must make up at least a quarter of the drawn size.
 
 Not yet tested: a two-player game by hand; a model made by someone else; outside and daytime monsters on their own moons
 (outside, Modpack Harmonizer holds monsters a mod brings out before 11:00).

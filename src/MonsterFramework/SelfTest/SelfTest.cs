@@ -193,6 +193,7 @@ namespace MonsterFramework
                 bool any = false; var all = new Bounds();
                 foreach (var r in model.GetComponentsInChildren<Renderer>())
                 {
+                    if (!r.enabled) continue;
                     Vector3[] v = null; float bind = 0f; var to = r.transform.localToWorldMatrix;
                     if (r is SkinnedMeshRenderer sk && sk.sharedMesh != null)
                     {
@@ -238,6 +239,93 @@ namespace MonsterFramework
                     else if (bind > 0.05f && baked.size.magnitude < 0.2f * bind) bad.Add($"{r.name}: squashed to {baked.size.magnitude:0.000} m (bind pose {bind:0.00} m)");
                 }
                 Check(bad.Count == 0, $"{t.Name}: every skinned part is drawn where its bones say, none squashed", bad.Count == 0 ? $"{skinned} skinned parts" : string.Join("; ", bad.Take(3)) + (bad.Count > 3 ? $" (+{bad.Count - 3} more)" : ""));
+
+                // the main part (most vertices) is the body: it must make up a good share of the drawn size, or the fit was
+                // set by something else (render run 9: the lurker's body was 2 cm, a stray part 1.3 m, all checks passed)
+                int Verts(Renderer r) => r is SkinnedMeshRenderer s2 ? (s2.sharedMesh?.vertexCount ?? 0) : (r.GetComponent<MeshFilter>()?.sharedMesh?.vertexCount ?? 0);
+                if (parts.Count > 0)
+                {
+                    var main = parts.OrderByDescending(p => Verts(p.r)).First();
+                    float share = main.baked.size.magnitude / Mathf.Max(0.001f, b.size.magnitude);
+                    Check(share >= 0.25f, $"{t.Name}: its main part is the bulk of what is drawn", $"{main.r.name} ({Verts(main.r)} vertices) spans {main.baked.size.magnitude:0.00} m of {b.size.magnitude:0.00} m ({share:P0})");
+                }
+            }
+
+            /// <summary>What the graphics card really draws, read back from each skinned part's GPU vertex buffer
+            /// (SkinnedMeshRenderer.GetVertexBuffer) and compared with BakeMesh, which every other check measures with. The
+            /// buffer's space (root bone or renderer) isn't relied on: distances between pairs of vertices are compared, which no
+            /// move or turn changes, so a part skinned differently (torn, squashed, pulled to its root bone) fails.</summary>
+            static IEnumerator CheckGpu(MonsterType t, Transform xm)
+            {
+                var skins = xm.GetComponentsInChildren<SkinnedMeshRenderer>().Where(s => s.enabled && s.sharedMesh != null).ToList();
+                if (skins.Count == 0) yield break;
+                foreach (var sk in skins) sk.vertexBufferTarget |= GraphicsBuffer.Target.Raw;
+                // first with the game's own skin quality (two bones a vertex), as evidence of what the framework's
+                // four-bone setting changes; then as the framework leaves it
+                var kept = skins.Select(sk => sk.quality).ToList();
+                foreach (var sk in skins) sk.quality = SkinQuality.Auto;
+                for (int i = 0; i < 3; i++) yield return new WaitForEndOfFrame();
+                var bad0 = new List<string>(); var facts0 = new List<string>();
+                int read0 = ReadBack(skins, bad0, facts0);
+                Fact($"{t.Name} GPU read-back with the game's own skin quality ({QualitySettings.skinWeights}): {read0} parts read, {bad0.Count} drawn differently from the bake" + (bad0.Count > 0 ? ": " + string.Join("; ", bad0.Take(4)) : ""));
+                for (int i = 0; i < skins.Count; i++) skins[i].quality = kept[i];
+                for (int i = 0; i < 3; i++) yield return new WaitForEndOfFrame();
+                var bad = new List<string>(); var facts = new List<string>();
+                int read = ReadBack(skins, bad, facts);
+                if (facts.Count > 0) Fact($"{t.Name} GPU read-back: " + string.Join("; ", facts));
+                if (read == 0) { Check(false, $"{t.Name}: the graphics card draws the skinned parts as baked", "no GPU vertex buffer could be read"); yield break; }
+                Check(bad.Count == 0, $"{t.Name}: the graphics card draws the skinned parts as baked", bad.Count == 0 ? $"{read} parts read back (quality {string.Join(",", kept.Distinct())})" : string.Join("; ", bad.Take(3)) + (bad.Count > 3 ? $" (+{bad.Count - 3} more)" : ""));
+            }
+
+            /// <summary>Reads each part's GPU vertex buffer and compares it with BakeMesh; returns how many could be read.</summary>
+            static int ReadBack(List<SkinnedMeshRenderer> skins, List<string> bad, List<string> facts)
+            {
+                int read = 0;
+                foreach (var sk in skins)
+                {
+                    int n = sk.sharedMesh.vertexCount;
+                    Vector3[] gpu = null, bake = null;
+                    try
+                    {
+                        using (var buf = sk.GetVertexBuffer())
+                        {
+                            if (buf == null) { facts.Add($"{sk.name}: no GPU buffer"); continue; }
+                            long bytes = (long)buf.count * buf.stride;
+                            int per = (int)(bytes / Math.Max(1, n));
+                            if (n == 0 || per < 12 || per % 4 != 0) { facts.Add($"{sk.name}: buffer {buf.count} x {buf.stride} bytes for {n} vertices"); continue; }
+                            var f = new float[bytes / 4];
+                            buf.GetData(f);
+                            gpu = new Vector3[n];
+                            for (int i = 0; i < n; i++) { int o = i * per / 4; gpu[i] = new Vector3(f[o], f[o + 1], f[o + 2]); }
+                        }
+                        var baked = new Mesh();
+                        sk.BakeMesh(baked, true);
+                        bake = baked.vertices;
+                        Object.Destroy(baked);
+                    }
+                    catch (Exception x) { facts.Add($"{sk.name}: {x.GetType().Name} {x.Message}"); continue; }
+                    if (bake == null || bake.Length != n) { facts.Add($"{sk.name}: baked {bake?.Length ?? 0} of {n} vertices"); continue; }
+                    read++;
+                    // the bake is in the renderer's space; make both world-sized (the buffer is in the root bone's or the
+                    // renderer's space, both at scale 1 after the rig rebuild)
+                    var to = sk.transform.localToWorldMatrix;
+                    for (int i = 0; i < n; i++) bake[i] = to.MultiplyVector(bake[i]);
+                    var bb = new Bounds(bake[0], Vector3.zero); foreach (var v in bake) bb.Encapsulate(v);
+                    var gb = new Bounds(gpu[0], Vector3.zero); foreach (var v in gpu) gb.Encapsulate(v);
+                    float size = Mathf.Max(bb.size.magnitude, 0.01f);
+                    int pairs = Math.Min(3000, n * 2), off = 0, nan = 0;
+                    for (int k = 0; k < pairs; k++)
+                    {
+                        int i = (int)((k * 7919L) % n), j = (int)((k * 104729L + 31) % n);
+                        if (float.IsNaN(gpu[i].x) || float.IsNaN(gpu[j].x)) { nan++; continue; }
+                        float dg = (gpu[i] - gpu[j]).magnitude, db = (bake[i] - bake[j]).magnitude;
+                        if (Mathf.Abs(dg - db) > 0.1f * db + 0.03f * size) off++;
+                    }
+                    float frac = (off + nan) / (float)Math.Max(1, pairs);
+                    string d = $"{sk.name}: {frac:P0} of vertex pairs differ, GPU spans {gb.size.magnitude:0.00} m, bake {bb.size.magnitude:0.00} m";
+                    if (frac > 0.05f) bad.Add(d); else facts.Add(d);
+                }
+                return read;
             }
 
             /// <summary>Is the camera aimed at the drawn mesh: its centre near the middle of the screen, most of its box in
@@ -438,7 +526,7 @@ namespace MonsterFramework
                         Check(x.MaxHealth == t.Health.Value && x.Mechanic != null == (t.Spec.Mechanic != null), $"{t.Name}: health and mechanic", $"{x.MaxHealth}, mechanic {x.Mechanic?.GetType().Name ?? "none"}");
                         Check(!Hooks.EcdaHandles(x) && (!Hooks.HunterPresent || Hooks.HunterCounts(x)), $"{t.Name}: hooked up (EverythingCanDie leaves it alone, Extermination Crew counts it)");
                         x.stunNormalizedTimer = 4f;   // holds still for its portrait
-                        if (xm != null) CheckDrawn(t, x, xm);
+                        if (xm != null) { yield return new WaitForSeconds(0.3f); CheckDrawn(t, x, xm); yield return CheckGpu(t, xm); }
                         yield return Shot(x.gameObject, xm != null ? xm : x.transform, MonsterType.Norm(t.Name) + "-alive", t.Name, true);
                         Fact($"{t.Name}'s look: {Api.DescribeLook(x)}");
                         if (Has("--mf-glowcheck"))

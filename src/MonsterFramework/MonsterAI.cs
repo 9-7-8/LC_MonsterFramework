@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using GameNetcodeStuff;
 using UnityEngine;
@@ -127,21 +128,37 @@ namespace MonsterFramework
 
         Transform fleeTo;
 
-        /// <summary>Somewhere to run to: the farthest spot from the danger that lies on this side of it (never past it).</summary>
+        /// <summary>Somewhere to run to: the farthest spot from the danger that lies on this side of it and whose path never
+        /// comes closer to the danger than the monster is now (self-test run 9: the skulker ran 6.3 m -> 4.9 m because the
+        /// way to its spot led past the player).</summary>
         Transform FleeNode(Vector3 from)
         {
             var away = transform.position - from; away.y = 0f;
             if (away.sqrMagnitude < 0.01f) away = -transform.forward;
-            Transform best = null; float bestD = 0f;
+            float now = Vector3.Distance(transform.position, from);
+            var cands = new List<(Transform n, float d)>();
             foreach (var n in allAINodes)
             {
                 if (n == null) continue;
                 var to = n.transform.position - transform.position; to.y = 0f;
                 if (to.sqrMagnitude < 9f || Vector3.Dot(to.normalized, away.normalized) < 0.3f) continue;
                 float d = Vector3.Distance(n.transform.position, from);
-                if (d > bestD && d < 60f) { bestD = d; best = n.transform; }
+                if (d < 60f) cands.Add((n.transform, d));
             }
-            return best != null ? best : ChooseFarthestNodeFromPosition(from);
+            Transform first = null;
+            var path = new UnityEngine.AI.NavMeshPath();
+            foreach (var (n, d) in cands.OrderByDescending(c => c.d).Take(12))
+            {
+                if (first == null) first = n;
+                if (agent == null || !agent.isOnNavMesh || !agent.CalculatePath(n.position, path) || path.status != UnityEngine.AI.NavMeshPathStatus.PathComplete) continue;
+                bool ok = true;
+                var c = path.corners;
+                for (int i = 1; i < c.Length && ok; i++)
+                    for (int k = 1; k <= 4; k++)   // along each leg, not only at its corners
+                        if (Vector3.Distance(Vector3.Lerp(c[i - 1], c[i], k / 4f), from) < now - 0.5f) { ok = false; break; }
+                if (ok) return n;
+            }
+            return first != null ? first : ChooseFarthestNodeFromPosition(from);
         }
 
         void Begin(PlayerControllerB p)
