@@ -83,7 +83,9 @@ namespace MonsterFramework
                 && UnityEngine.AI.NavMesh.SamplePosition(transform.position, out var hit, 4f, UnityEngine.AI.NavMesh.AllAreas))
                 agent.Warp(hit.position);
             base.DoAIInterval();
-            if (isEnemyDead || StartOfRound.Instance.allPlayersDead || stunNormalizedTimer > 0f) return;
+            if (isEnemyDead || StartOfRound.Instance.allPlayersDead) return;
+            if (Type != null && Type.Spec.Prey) PreyContact();   // even while stunned: a hunter next to it still bites
+            if (stunNormalizedTimer > 0f) return;
             var spec = Type?.Spec;
             float sight = spec?.SightRange ?? 20f;
             switch (currentBehaviourStateIndex)
@@ -124,6 +126,27 @@ namespace MonsterFramework
                 }
             }
             try { Mechanic?.OnOwnerInterval(); } catch (Exception x) { Plugin.Log.LogWarning($"{Type?.Name}'s mechanic: {x.Message}"); }
+        }
+
+        /// <summary>Owner, prey only: a hunter standing right next to it takes a hit off it, at most once per PreyHitEvery (the
+        /// same timer as <see cref="OnCollideWithEnemy"/>). The collision alone isn't enough: a hovering or small model's
+        /// collider can stay clear of a hunter that has reached it (Virox Drone test run 1: a Thumper stood 1.7 m off for
+        /// 30 s and never hurt it).</summary>
+        void PreyContact()
+        {
+            if (Time.time < preyHitAt || RoundManager.Instance == null) return;
+            var me = transform.position;
+            foreach (var e in RoundManager.Instance.SpawnedEnemies)
+            {
+                if (e == null || e == this || e.isEnemyDead || e.isOutside != isOutside) continue;
+                var at = e.transform.position;
+                if (Mathf.Abs(at.y - me.y) > 2.5f) continue;
+                float reach = 1.2f + (e.agent != null ? e.agent.radius : 0.5f) + (agent != null ? agent.radius : 0.3f);
+                if (new Vector2(at.x - me.x, at.z - me.z).magnitude > reach || !Prey.IsHunter(e)) continue;
+                preyHitAt = Time.time + Mathf.Max(0.2f, Type.Spec.PreyHitEvery);
+                Api.Damage(this, 1, null);
+                return;
+            }
         }
 
         Transform fleeTo;
