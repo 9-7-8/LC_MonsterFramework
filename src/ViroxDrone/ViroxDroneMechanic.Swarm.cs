@@ -17,6 +17,8 @@ namespace ViroxDrone
     /// - Monsters: the leader picks a monster it sees if the drones near enough can win: at least FightBase + FightPerDanger x
     ///   the monster's danger in drones (its drone count by the corpse rule: a snare flea 1, a Nutcracker 3). A fight draws in
     ///   every drone within FightCallRange. Each sting takes MonsterSting off the monster. Its corpse then makes more drones.
+    /// Sounds (tools/make_sound_set.py): flee when it starts running, hunt when a swarm turns on a player, rally when it
+    /// starts a fight, follow when it falls in behind a new leader.
     /// Order of a drone's decisions: run from a player, fight, work on a body, follow a rally call, go for a body, pick a
     /// fight, follow the leader, wander (doors).</summary>
     public partial class ViroxDroneMechanic
@@ -25,7 +27,9 @@ namespace ViroxDrone
         EnemyAI fightTarget; float nextSting, nextHuntLook, nextCall;
         Vector3 rallyTo; float rallyUntil;
         bool fleeing; Vector3 fleeTo; float nextFleePick;
-        bool forceDoor;
+        bool forceDoor, hunting;
+        MonsterAI following;
+        float nextChirp;
         static readonly HashSet<EnemyAI> loggedFights = new HashSet<EnemyAI>();
 
         /// <summary>For the tests and the log: is it running from a player now, and what is it fighting.</summary>
@@ -109,12 +113,13 @@ namespace ViroxDrone
             if (p != null && !p.isPlayerDead)
             {
                 int n = DronesNear(Monster.transform.position, Plugin.SwarmRange.Value);
-                if (Plugin.FleeFromPlayers.Value && n < Plugin.SwarmToHuntPlayers.Value) { Flee(p.transform.position); return true; }
+                if (Plugin.FleeFromPlayers.Value && n < Plugin.SwarmToHuntPlayers.Value) { hunting = false; Flee(p.transform.position); return true; }
                 fleeing = false;
+                if (!hunting) { hunting = true; Monster.PlaySound("hunt"); }   // low and menacing: the swarm turns on the players
                 if (Time.time >= nextCall) { nextCall = Time.time + 1f; CallIn(p.transform.position, null); }
                 return true;   // the framework's chase moves it
             }
-            fleeing = false;
+            fleeing = false; hunting = false;
             if (Time.time < rallyUntil)
             {
                 if (Vector3.Distance(Monster.transform.position, rallyTo) < 2.5f) rallyUntil = 0f;
@@ -125,6 +130,7 @@ namespace ViroxDrone
 
         void Flee(Vector3 from)
         {
+            if (!fleeing) Monster.PlaySound("flee");   // high and wavering: scared
             fleeing = true;
             if (channelEnd > 0f) StopChannel();
             if (goalCode >= 0) Release();
@@ -171,6 +177,7 @@ namespace ViroxDrone
             if (goalCode >= 0) Release();
             door = null;
             StopSearching();
+            Monster.PlaySound("rally");   // the call that draws the others in
             if (loggedFights.Add(t))
                 Plugin.Log.LogInfo($"Virox Drones go for a {t.enemyType.enemyName}: {DronesNear(Monster.transform.position, Plugin.FightCallRange.Value)} near, {Needed(t)} needed");
             CallIn(t.transform.position, t);
@@ -223,10 +230,12 @@ namespace ViroxDrone
                     var t = PickMonster();
                     if (t != null) { StartFight(t); Fight(); return true; }
                 }
+                following = null;
                 if (Monster.currentBehaviourStateIndex == 0 && door == null && (Monster.currentSearch == null || !Monster.currentSearch.inProgress)) Monster.StartSearch(Monster.transform.position);
                 return false;   // it leads: roams and wanders as before
             }
-            // follow the leader, through a door if it went through one
+            // follow the leader, through a door if it went through one; a chirp when it falls in behind a new one
+            if (leader != following) { following = leader; if (Time.time >= nextChirp) { nextChirp = Time.time + 8f; Monster.PlaySound("follow"); } }
             if (leader.isOutside != Monster.isOutside)
             {
                 if (door == null) forceDoor = true;
