@@ -79,7 +79,13 @@ namespace ViroxDrone.Tests
             /// <summary>Final suite: a spot sampled straight ahead landed 22 m down on another floor, and a drone spawned there was off
             /// the navmesh ("no navmesh within 10 m") and never moved. This finds a spot on the same floor, dist away, that can be
             /// walked to from `from` without a long detour; false when there's none.</summary>
-            static bool Beside(Vector3 from, float dist, out Vector3 at)
+            static bool Beside(Vector3 from, float dist, out Vector3 at) => Beside(from, dist, false, out at);
+
+            /// <summary>As Beside, and with a clear line of sight from `from` (the drones only run from what they see; 19a's
+            /// Nutcracker at 12 m could stand round a corner).</summary>
+            static bool BesideInSight(Vector3 from, float dist, out Vector3 at) => Beside(from, dist, true, out at);
+
+            static bool Beside(Vector3 from, float dist, bool sight, out Vector3 at)
             {
                 at = from;
                 if (!UnityEngine.AI.NavMesh.SamplePosition(from, out var start, 2f, UnityEngine.AI.NavMesh.AllAreas)) return false;
@@ -89,6 +95,7 @@ namespace ViroxDrone.Tests
                     var dir = Quaternion.Euler(0f, i * 30f, 0f) * Vector3.forward;
                     if (!UnityEngine.AI.NavMesh.SamplePosition(start.position + dir * dist, out var hit, 2f, UnityEngine.AI.NavMesh.AllAreas)) continue;
                     if (Mathf.Abs(hit.position.y - start.position.y) > 1.5f) continue;
+                    if (sight && Physics.Linecast(start.position + Vector3.up * 0.8f, hit.position + Vector3.up * 0.5f, StartOfRound.Instance.collidersAndRoomMaskAndDefault, QueryTriggerInteraction.Ignore)) continue;
                     if (!UnityEngine.AI.NavMesh.CalculatePath(start.position, hit.position, UnityEngine.AI.NavMesh.AllAreas, path)
                         || path.status != UnityEngine.AI.NavMeshPathStatus.PathComplete || PathLength(path) > dist * 3f) continue;
                     at = hit.position; return true;

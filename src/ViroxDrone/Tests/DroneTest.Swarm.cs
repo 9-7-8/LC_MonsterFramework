@@ -61,6 +61,8 @@ namespace ViroxDrone.Tests
                 var ecHit = HarmonyLib.AccessTools.Method(HarmonyLib.AccessTools.TypeByName("ExterminationCrew.Killable"), "Hit");
                 if (ecHit != null) h.Patch(ecHit, prefix: new HarmonyLib.HarmonyMethod(typeof(Runner), nameof(BlockEcHit)));
                 Fact($"test 18: damage blocked on the vanilla hit{(ecHit != null ? " and Extermination Crew's" : "")}");
+                // run 1819b: in the 10 s it was off limits the bug wandered 21.5 m off, past SwarmSight; back beside the swarm first
+                if (bug.agent != null) bug.agent.Warp(bugAt); else bug.transform.position = bugAt;
                 type.canDie = true;
                 var lead = swarm.FirstOrDefault(d => d != null && !d.isEnemyDead);
                 if (lead != null) Fact($"test 18: the bug at {bug.transform.position}, {Vector3.Distance(lead.transform.position, bug.transform.position):0.0} m from a drone (height {lead.transform.position.y - bug.transform.position.y:0.0} m)");
@@ -96,7 +98,7 @@ namespace ViroxDrone.Tests
                 var body = StageBody(2, OnNav(spot + Vector3.left * 2f));
                 yield return new WaitForSeconds(Plugin.NoticeDelay.Value + 2f);
                 // run nav-1: at 6 m the Nutcracker shot all three before their 0.5 s threat check; 12 m (still in sight), stunned 4 s
-                if (!Beside(spot, 12f, out var nutAt)) nutAt = spot + Vector3.forward * 12f;
+                if (!BesideInSight(spot, 12f, out var nutAt) && !BesideInSight(spot, 9f, out nutAt)) { Fact("test 19: no spot in sight 9-12 m off; one round a corner"); if (!Beside(spot, 12f, out nutAt)) nutAt = spot + Vector3.forward * 12f; }
                 var bug = SpawnGame("Nutcracker", nutAt);
                 Check(bug != null, "test 19: a Nutcracker spawns", bug != null ? $"needs {ViroxDroneMechanic.Needed(bug)}, 3 here" : "");
                 if (bug == null) { KillDrones(); yield break; }
