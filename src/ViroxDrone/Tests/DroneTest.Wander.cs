@@ -34,11 +34,11 @@ namespace ViroxDrone.Tests
             {
                 // the body, door and LAN tests stand the player near single drones: they'd run from it (the swarm rule), so
                 // that's off for them; the swarm tests (13-16) switch it back on
-                bool fleeWas = Plugin.FleeFromPlayers.Value, huntWas = Plugin.HuntMonsters.Value;
-                Plugin.FleeFromPlayers.Value = false; Plugin.HuntMonsters.Value = false;
-                if (Has("--mb-lan-join")) { yield return LanJoiner(); Plugin.FleeFromPlayers.Value = fleeWas; Plugin.HuntMonsters.Value = huntWas; Finish(); yield break; }
+                bool fleeWas = Plugin.FleeFromPlayers.Value, huntWas = Plugin.HuntMonsters.Value, fleeMonWas = Plugin.FleeFromMonsters.Value;
+                Plugin.FleeFromPlayers.Value = false; Plugin.HuntMonsters.Value = false; Plugin.FleeFromMonsters.Value = false;   // test 7 needs a drone that stays for its hunter
+                if (Has("--mb-lan-join")) { yield return LanJoiner(); Plugin.FleeFromPlayers.Value = fleeWas; Plugin.HuntMonsters.Value = huntWas; Plugin.FleeFromMonsters.Value = fleeMonWas; Finish(); yield break; }
                 if (Has("--mb-lan-host")) { NoNaturalSpawns(); yield return Clean(); yield return LanHost();   // run 9: Crew Expendable's 6 bodies on the moon drew the drone first
-                     Plugin.FleeFromPlayers.Value = fleeWas; Plugin.HuntMonsters.Value = huntWas; Finish(); yield break; }
+                     Plugin.FleeFromPlayers.Value = fleeWas; Plugin.HuntMonsters.Value = huntWas; Plugin.FleeFromMonsters.Value = fleeMonWas; Finish(); yield break; }
                 NoNaturalSpawns();
                 if (Wants(6)) { yield return Clean(); yield return Run(); }
                 if (Wants(7)) { yield return Clean(); yield return PreyTest(); }
@@ -47,7 +47,7 @@ namespace ViroxDrone.Tests
                 if (Wants(11)) { yield return Clean(); yield return RaiseDroneTest(); }
                 if (Wants(12)) { yield return Clean(); yield return CorpseTest(); }
                 yield return Clean();
-                Plugin.FleeFromPlayers.Value = fleeWas; Plugin.HuntMonsters.Value = huntWas;
+                Plugin.FleeFromPlayers.Value = fleeWas; Plugin.HuntMonsters.Value = huntWas; Plugin.FleeFromMonsters.Value = fleeMonWas;
                 yield return SwarmTests();
                 Finish();
             }

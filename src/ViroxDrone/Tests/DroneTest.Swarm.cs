@@ -6,7 +6,7 @@ using Object = UnityEngine.Object;
 
 namespace ViroxDrone.Tests
 {
-    /// <summary>Design tests 13-18, the swarm (her design 2026-12-17), solo with --vd-test: 13 the drones gather behind the
+    /// <summary>Design tests 13-19, the swarm (her design 2026-12-17), solo with --vd-test: 13 the drones gather behind the
     /// oldest; 14 a lone drone runs from the player and doesn't sting; 15 a swarm big enough kills a Hoarding bug, the fight
     /// draws in a drone further off, and a small swarm leaves a Nutcracker alone; 16 a big swarm hunts the player. (A snare
     /// flea waits on the ceiling, out of a drone's reach, so 15 uses a Hoarding bug, the next weakest on the ground.)</summary>
@@ -27,6 +27,7 @@ namespace ViroxDrone.Tests
             IEnumerator KillableTest()
             {
                 Fact("test 18: drones fight only monsters that can die, asked live");
+                bool fleeMon18 = Plugin.FleeFromMonsters.Value; Plugin.FleeFromMonsters.Value = false;   // this one tests the fight picker; fleeing is test 19
                 Check(GoInside(), "test 18: stands inside");
                 var spot = OnNav(Me.transform.position + Me.transform.forward * 5f);
                 ParkInside(FarInside(spot, 35f));
@@ -71,6 +72,58 @@ namespace ViroxDrone.Tests
                 h.UnpatchSelf(); blocked = null;
                 type.canDie = canDieWas;
                 Remove(bug);
+                KillDrones();
+                Plugin.FleeFromMonsters.Value = fleeMon18;
+            }
+
+            // ---------------- 19. the whole swarm runs from what it can't kill (the user 2026-12-17) ----------------
+            IEnumerator SwarmFleeTest()
+            {
+                Fact("test 19: the swarm flees what it isn't enough to kill");
+                Check(GoInside(), "test 19: stands inside");
+                var spot = OnNav(Me.transform.position + Me.transform.forward * 5f);
+                ParkInside(FarInside(spot, 35f));
+                yield return new WaitForSeconds(1f);
+                // a. three drones, one of them on a body, and a Hoarding bug that needs more
+                var swarm = new System.Collections.Generic.List<MonsterAI>();
+                yield return SpawnSwarm(spot, 3, 2f, swarm);
+                var body = StageBody(2, OnNav(spot + Vector3.left * 2f));
+                yield return new WaitForSeconds(Plugin.NoticeDelay.Value + 2f);
+                var bug = SpawnGame("Hoarding bug", spot + Vector3.forward * 6f);
+                Check(bug != null, "test 19: a Hoarding bug spawns", bug != null ? $"needs {ViroxDroneMechanic.Needed(bug)}, 3 here" : "");
+                if (bug == null) { KillDrones(); yield break; }
+                int hp0 = bug.enemyHP;
+                float d0 = swarm.Where(d => d != null).Average(d => Vector3.Distance(d.transform.position, bug.transform.position));
+                bool allRan = false;
+                for (float end = Time.time + 4f; Time.time < end && !allRan;) { allRan = swarm.All(d => d == null || d.isEnemyDead || M(d)?.Fleeing == true); yield return new WaitForSeconds(0.2f); }
+                Check(allRan, "test 19: all three run");
+                yield return new WaitForSeconds(4f);
+                float d1 = swarm.Where(d => d != null && !d.isEnemyDead).Select(d => Vector3.Distance(d.transform.position, bug.transform.position)).DefaultIfEmpty(0f).Average();
+                Check(d1 > d0 + 3f, "test 19: and end further from it", $"{d0:0.0} m -> {d1:0.0} m on average");
+                Check(bug.isEnemyDead || bug.enemyHP >= hp0, "test 19: without stinging it", $"health {hp0} -> {bug.enemyHP}");
+                Check(!swarm.Any(d => d != null && !d.isEnemyDead && M(d)?.Busy == true && Vector3.Distance(d.transform.position, bug.transform.position) < 10f), "test 19: none stays on the body near it");
+                ClearBody(2);
+                Remove(bug);
+                KillDrones();
+                yield return new WaitForSeconds(Bodies.SwapDelay + 1.5f);
+                ClearDroneBodies();
+
+                // b. eight drones, more than enough, but the monster can't be killed: they still run
+                var big = new System.Collections.Generic.List<MonsterAI>();
+                yield return SpawnSwarm(spot, 8, 2.5f, big);
+                var bug2 = SpawnGame("Hoarding bug", spot + Vector3.forward * 6f);
+                if (bug2 == null) { KillDrones(); yield break; }
+                var type = bug2.enemyType; bool canDieWas = type.canDie;
+                // off a second after it spawned (its Start lets Extermination Crew mark it killable); held off by the swarm
+                // only being told about it after that
+                yield return new WaitForSeconds(1f);
+                type.canDie = false;
+                allRan = false;
+                for (float end = Time.time + 6f; Time.time < end && !allRan;) { allRan = big.All(d => d == null || d.isEnemyDead || M(d)?.Fleeing == true); yield return new WaitForSeconds(0.2f); }
+                ViroxDroneMechanic.Killable(bug2, out var why);
+                Check(allRan, "test 19: eight drones run from one that can't be killed", $"why: {why}, {big.Count(d => d != null && M(d)?.Fleeing == true)} of {big.Count} running");
+                type.canDie = canDieWas;
+                Remove(bug2);
                 KillDrones();
             }
 
@@ -144,15 +197,16 @@ namespace ViroxDrone.Tests
 
             IEnumerator SwarmTests()
             {
-                bool flee = Plugin.FleeFromPlayers.Value, hunt = Plugin.HuntMonsters.Value, follow = Plugin.FollowOthers.Value;
-                Plugin.FleeFromPlayers.Value = true; Plugin.HuntMonsters.Value = true; Plugin.FollowOthers.Value = true;
+                bool flee = Plugin.FleeFromPlayers.Value, hunt = Plugin.HuntMonsters.Value, follow = Plugin.FollowOthers.Value, fleeMon = Plugin.FleeFromMonsters.Value;
+                Plugin.FleeFromPlayers.Value = true; Plugin.HuntMonsters.Value = true; Plugin.FollowOthers.Value = true; Plugin.FleeFromMonsters.Value = true;
                 if (Wants(13)) { yield return Clean(); yield return ClusterTest(); }
                 if (Wants(14)) { yield return Clean(); yield return LoneFleeTest(); }
                 if (Wants(15)) { yield return Clean(); yield return FightTest(); }
                 if (Wants(16)) { yield return Clean(); yield return HuntPlayerTest(); }
                 if (Wants(18)) { yield return Clean(); yield return KillableTest(); }
+                if (Wants(19)) { yield return Clean(); yield return SwarmFleeTest(); }
                 if (Wants(17)) { yield return Clean(); yield return StressTest(); }
-                Plugin.FleeFromPlayers.Value = flee; Plugin.HuntMonsters.Value = hunt; Plugin.FollowOthers.Value = follow;
+                Plugin.FleeFromPlayers.Value = flee; Plugin.HuntMonsters.Value = hunt; Plugin.FollowOthers.Value = follow; Plugin.FleeFromMonsters.Value = fleeMon;
             }
 
             // ---------------- 13. cluster behind the oldest ----------------

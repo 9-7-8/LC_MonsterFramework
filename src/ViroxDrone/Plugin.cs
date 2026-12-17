@@ -19,6 +19,7 @@ namespace ViroxDrone
         public const string Guid = "nine78.viroxdrone", Name = "Virox Drone", Version = "0.1.0";
         internal static ManualLogSource Log;
         internal static ConfigEntry<int> MaxDrones, DronesPerBody;
+        internal static ConfigEntry<bool> FleeFromMonsters;
         internal static ConfigEntry<float> NoticeRange, NoticeDelay, ChannelTime, HoverHeight, GlowStrength, LightLumens;
         internal static ConfigEntry<float> DoorChance;
         internal static ConfigEntry<bool> GlowLight, LeaveFacility, OtherMonstersHunt, OtherBodies, RaiseDrones, Corpses;
@@ -46,6 +47,7 @@ namespace ViroxDrone
             SwarmSight = Config.Bind("Swarm", "SwarmSight", 20f, new ConfigDescription("How far a drone sees other drones, and the monsters it may pick a fight with, in metres.", new AcceptableValueRange<float>(5f, 60f)));
             SwarmRange = Config.Bind("Swarm", "SwarmRange", 15f, new ConfigDescription("Drones this close together count as one swarm when deciding whether to run from a player.", new AcceptableValueRange<float>(3f, 60f)));
             FleeFromPlayers = Config.Bind("Swarm", "FleeFromPlayers", true, "Drones run from a player (and don't sting) until the swarm is big enough (SwarmToHuntPlayers).");
+            FleeFromMonsters = Config.Bind("Swarm", "FleeFromMonsters", true, "The whole swarm runs from a monster it isn't enough to kill (fewer drones near than it needs to fight it, FightBase + FightPerDanger x its danger), and from any monster that can't be killed, whatever its size. A fight that turns (drones die) becomes a retreat.");
             SwarmToHuntPlayers = Config.Bind("Swarm", "SwarmToHuntPlayers", 5, new ConfigDescription("Drones it takes, within SwarmRange, before they chase players instead of running.", new AcceptableValueRange<int>(1, 30)));
             HuntMonsters = Config.Bind("Swarm", "HuntMonsters", true, "A swarm big enough to win attacks other monsters it sees; their corpses become more drones. The host's setting counts.");
             FightBase = Config.Bind("Swarm", "FightBase", 1f, new ConfigDescription("Drones needed to attack a monster: this, plus FightPerDanger for each drone its corpse would make (a snare flea 1, a Nutcracker 3). Defaults: a snare flea 3, a Hoarding bug 5, a Nutcracker 7.", new AcceptableValueRange<float>(0f, 30f)));

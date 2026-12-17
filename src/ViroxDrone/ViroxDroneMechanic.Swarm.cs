@@ -36,6 +36,7 @@ namespace ViroxDrone
 
         /// <summary>For the tests and the log: is it running from a player now, and what is it fighting.</summary>
         internal bool Fleeing => fleeing;
+        internal bool Busy => BusyWithBody;
         internal EnemyAI FightTarget => fightTarget;
         internal float BornAt => bornAt;
         bool BusyWithBody => channelEnd > 0f || goalCode >= 0;
@@ -128,6 +129,14 @@ namespace ViroxDrone
             if (fightTarget != null)
             {
                 if (!Fightable(fightTarget) || Vector3.Distance(fightTarget.transform.position, Monster.transform.position) > Plugin.FightCallRange.Value * 1.5f) EndFight();
+                else if (Plugin.FleeFromMonsters.Value && DronesNear(Monster.transform.position, Plugin.FightCallRange.Value) < Needed(fightTarget))
+                {
+                    // the fight turned (drones died): break off and run, all of them
+                    var t = fightTarget; EndFight();
+                    LogFlee(t, "the fight turned");
+                    SwarmFlee(t.transform.position);
+                    return true;
+                }
                 else { fleeing = false; Fight(); return true; }
             }
             // a player it's after: run from them, or (enough of them) chase and call the others
@@ -135,7 +144,10 @@ namespace ViroxDrone
             if (p != null && !p.isPlayerDead)
             {
                 int n = DronesNear(Monster.transform.position, Plugin.SwarmRange.Value);
-                if (Plugin.FleeFromPlayers.Value && n < Plugin.SwarmToHuntPlayers.Value) { hunting = false; Flee(p.transform.position); return true; }
+                // players together count together: two side by side take twice SwarmToHuntPlayers
+                int need = Plugin.SwarmToHuntPlayers.Value * Mathf.Max(1, PlayersNear(p.transform.position, 8f));
+                if (Plugin.FleeFromPlayers.Value && n < need) { hunting = false; SwarmFlee(p.transform.position); return true; }
+                if (n < need) n = 0;   // too few for this many players: carry on as before the swarm (below)
                 fleeing = false;
                 // run 2: this branch took every drone that had seen a player, so none ever reached or finished a body. A body
                 // it has picked or is taking apart comes first (as before the swarm), and a drone too few to hunt that
@@ -145,9 +157,16 @@ namespace ViroxDrone
                 if (Time.time >= nextCall) { nextCall = Time.time + 1f; CallIn(p.transform.position, null); }
                 return true;   // the framework's chase moves it
             }
+            // a monster it isn't enough to kill, or one that can't be killed: the whole swarm runs (the user 2026-12-17: "The swarm
+            // should also all flee from anything they're not enough to kill")
+            if (Plugin.FleeFromMonsters.Value)
+            {
+                var threat = Threat();
+                if (threat != null) { SwarmFlee(threat.transform.position); return true; }
+            }
             // run 4: once it lost sight of the player it stopped running and roamed straight back (6.8 m -> 4.5 m); it keeps
             // running a few seconds after
-            if (fleeing && Time.time < fleeUntil && Plugin.FleeFromPlayers.Value) { FleeStep(); return true; }
+            if (fleeing && Time.time < fleeUntil && (Plugin.FleeFromPlayers.Value || Plugin.FleeFromMonsters.Value)) { FleeStep(); return true; }
             fleeing = false; hunting = false;
             if (Time.time < rallyUntil && !BusyWithBody)   // a rally call doesn't pull a drone off a body
             {
@@ -155,6 +174,63 @@ namespace ViroxDrone
                 else { StopSearching(); Monster.SetDestinationToPosition(rallyTo); return true; }
             }
             return false;
+        }
+
+        static int PlayersNear(Vector3 at, float range)
+        {
+            int n = 0; var all = StartOfRound.Instance != null ? StartOfRound.Instance.allPlayerScripts : null;
+            if (all == null) return 1;
+            foreach (var pl in all) if (pl != null && pl.isPlayerControlled && !pl.isPlayerDead && Vector3.Distance(pl.transform.position, at) <= range) n++;
+            return n;
+        }
+
+        EnemyAI threatCache; float nextThreatScan;
+        static readonly HashSet<string> loggedFlee = new HashSet<string>();
+
+        /// <summary>Owner, at most twice a second: the nearest monster it sees within SwarmSight that the drones near it can't beat,
+        /// or that can't be killed at all. Dead monsters, drones and monsters on the other side of the walls don't count.</summary>
+        EnemyAI Threat()
+        {
+            if (Time.time < nextThreatScan) return threatCache != null && !threatCache.isEnemyDead ? threatCache : null;
+            nextThreatScan = Time.time + 0.5f;
+            threatCache = null;
+            var rm = RoundManager.Instance; if (rm == null) return null;
+            var me = Monster.transform.position; float best = float.MaxValue; int here = -1;
+            foreach (var t in rm.SpawnedEnemies)
+            {
+                if (t == null || t.isEnemyDead || t.enemyType == null || Bodies.IsDrone(t) || t.isOutside != Monster.isOutside || t.transform.position.y < -5000f) continue;
+                float d = Vector3.Distance(t.transform.position, me);
+                if (d > Plugin.SwarmSight.Value || d >= best || !Sees(t.transform.position, Plugin.SwarmSight.Value)) continue;
+                if (here < 0) here = DronesNear(me, Plugin.FightCallRange.Value);
+                bool killable = Killable(t, out _);
+                if (killable && here >= Needed(t)) continue;
+                best = d; threatCache = t;
+                LogFlee(t, killable ? $"{here} near, {Needed(t)} needed" : "it can't be killed");
+            }
+            return threatCache;
+        }
+
+        static void LogFlee(EnemyAI t, string why)
+        {
+            if (t?.enemyType != null && loggedFlee.Add(t.enemyType.enemyName + why)) Plugin.Log.LogInfo($"Virox Drones flee a {t.enemyType.enemyName}: {why}");
+        }
+
+        /// <summary>Owner: it runs, and every drone this computer runs within SwarmRange runs with it, to the same spot.</summary>
+        void SwarmFlee(Vector3 from)
+        {
+            Flee(from);
+            foreach (var d in AliveDrones())
+            {
+                if (d == Monster || !d.IsOwner || d.isOutside != Monster.isOutside || !(d.Mechanic is ViroxDroneMechanic m)) continue;
+                if (Vector3.Distance(d.transform.position, Monster.transform.position) > Plugin.SwarmRange.Value) continue;
+                if (m.fightTarget != null) m.EndFight();
+                if (!m.fleeing || Time.time >= m.fleeUntil - 4f)   // not one that's just been told
+                {
+                    m.Flee(from);
+                    m.fleeTo = fleeTo; m.nextFleePick = Time.time + 2f;   // the same way, so the swarm stays together
+                    m.Monster.SetDestinationToPosition(fleeTo);
+                }
+            }
         }
 
         void Flee(Vector3 from)
