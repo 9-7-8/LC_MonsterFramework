@@ -48,7 +48,8 @@ namespace ViroxDrone
         // owner
         int goalCode = -1; float channelEnd = -1f, rechannelAt;
         readonly HashSet<int> unreachable = new HashSet<int>();
-        EntranceTeleport door; float nextDoorThought;
+        EntranceTeleport door; float nextDoorThought, preyHitAt;
+        readonly HashSet<EntranceTeleport> doorsTried = new HashSet<EntranceTeleport>();
         // every computer: looks (channelPlayer is the code of the body being worked on, -1 for none)
         int channelPlayer = -1; float channelStarted, nextTwitch, flashAt = -10f, phase;
         Transform model; Vector3 modelRest;
@@ -79,6 +80,7 @@ namespace ViroxDrone
         {
             if (Monster.isEnemyDead) return false;
             if (Monster.currentBehaviourStateIndex == FleeState) { if (channelEnd > 0f) StopChannel(); return false; }
+            TakeHuntersHits();
             if (SwarmFirst()) return true;   // running from a player, a fight, a rally call (ViroxDroneMechanic.Swarm.cs)
             if (channelEnd > 0f)
             {
@@ -301,17 +303,27 @@ namespace ViroxDrone
                 if (!forceDoor && Random.value > Plugin.DoorChance.Value) return false;
                 forceDoor = false;   // following its leader through a door
                 door = Object.FindObjectsOfType<EntranceTeleport>()
-                    .Where(d => d != null && d.isEntranceToBuilding == Monster.isOutside && d.entrancePoint != null)
+                    .Where(d => d != null && d.isEntranceToBuilding == Monster.isOutside && d.entrancePoint != null && !doorsTried.Contains(d))
                     .OrderBy(d => Vector3.Distance(d.entrancePoint.position, Monster.transform.position)).FirstOrDefault();
-                if (door == null) return false;
+                if (door == null) { doorsTried.Clear(); forceDoor = false; nextDoorThought = Time.time + 10f; return false; }
                 if (Monster.currentSearch != null && Monster.currentSearch.inProgress) Monster.StopSearch(Monster.currentSearch, true);
             }
+            // test run 1: an outside door's entrance point lies off the ground's navigation mesh (on the steps), so the path to
+            // it failed and the drone gave up for a minute or more: go to the nearest point on the mesh, and if a door can't
+            // be reached, try the next one ten seconds later
             var at = door.entrancePoint.position;
-            if (Vector3.Distance(Monster.transform.position, at) > 2f)
+            if (NavMesh.SamplePosition(at, out var onMesh, 4f, NavMesh.AllAreas)) at = onMesh.position;
+            if (Vector3.Distance(Monster.transform.position, at) > 2.5f)
             {
-                if (!Monster.SetDestinationToPosition(at, checkForPath: true)) { door = null; Monster.StartSearch(Monster.transform.position); return false; }
+                if (!Monster.SetDestinationToPosition(at, checkForPath: true))
+                {
+                    doorsTried.Add(door); door = null; forceDoor = true;   // the next nearest door, straight away
+                    Monster.StartSearch(Monster.transform.position);
+                    return false;
+                }
                 return true;
             }
+            doorsTried.Clear();
             var other = Object.FindObjectsOfType<EntranceTeleport>().FirstOrDefault(d => d != null && d.entranceId == door.entranceId && d.isEntranceToBuilding != door.isEntranceToBuilding);
             door = null;
             if (other == null || other.entrancePoint == null) return false;

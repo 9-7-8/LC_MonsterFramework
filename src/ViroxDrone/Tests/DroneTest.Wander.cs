@@ -196,7 +196,7 @@ namespace ViroxDrone.Tests
                     t0 = Time.time;
                     yield return Until(() => drone.isEnemyDead || !drone.isOutside, 60f);
                     bool inside = !drone.isEnemyDead && !drone.isOutside;
-                    Check(inside && drone.transform.position.y < -80f, "test 8: asked again, it comes back in", $"{Time.time - t0:0.0} s, {DoorDistance(drone.transform.position, false):0.0} m from the inside door");
+                    Check(inside && drone.transform.position.y < -80f, "test 8: asked again, it comes back in", $"{Time.time - t0:0.0} s, {(inside ? DoorDistance(drone.transform.position, false) : DoorDistance(drone.transform.position, true)):0.0} m from the {(inside ? "inside" : "outside")} door, state {drone.currentBehaviourStateIndex}");
                 }
                 Plugin.LeaveFacility.Value = leaveWas; Plugin.DoorChance.Value = chanceWas;
                 KillDrones();

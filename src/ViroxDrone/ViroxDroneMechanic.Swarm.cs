@@ -33,6 +33,33 @@ namespace ViroxDrone
         internal EnemyAI FightTarget => fightTarget;
         internal float BornAt => bornAt;
 
+        // ---------------- hunters' hits ----------------
+        static readonly System.Reflection.MethodInfo isHunter = HarmonyLib.AccessTools.Method(HarmonyLib.AccessTools.TypeByName("MonsterFramework.Prey"), "IsHunter");
+        static readonly HarmonyLib.AccessTools.FieldRef<MonsterAI, float> FrameworkPreyHitAt = HarmonyLib.AccessTools.FieldRefAccess<MonsterAI, float>("preyHitAt");
+        static bool IsHunter(EnemyAI e) { try { return isHunter != null && (bool)isHunter.Invoke(null, new object[] { e }); } catch { return false; } }
+
+        /// <summary>Owner: a hunting monster right next to it takes a hit off it each PreyHitEvery (test run 1: a Thumper
+        /// stood 1.7 m off for 30 s and never hurt it, because the framework's hit waits for the two colliders to touch, and
+        /// a hovering drone's rarely does). Shares the framework's own timer, so the two never both hit.</summary>
+        void TakeHuntersHits()
+        {
+            if (!Plugin.OtherMonstersHunt.Value || Monster.isEnemyDead || RoundManager.Instance == null) return;
+            float now = Time.time;
+            if (now < FrameworkPreyHitAt(Monster)) return;
+            var me = Monster.transform.position;
+            foreach (var e in RoundManager.Instance.SpawnedEnemies)
+            {
+                if (e == null || e == Monster || e.isEnemyDead || e.isOutside != Monster.isOutside || Bodies.IsDrone(e)) continue;
+                var at = e.transform.position;
+                if (Mathf.Abs(at.y - me.y) > 2.5f) continue;
+                float reach = 1.2f + (e.agent != null ? e.agent.radius : 0.5f) + (Monster.agent != null ? Monster.agent.radius : 0.3f);
+                if (new Vector2(at.x - me.x, at.z - me.z).magnitude > reach || !IsHunter(e)) continue;
+                FrameworkPreyHitAt(Monster) = now + Mathf.Max(0.2f, Monster.Type?.Spec.PreyHitEvery ?? 1f);
+                Api.Damage(Monster, 1, null);
+                return;
+            }
+        }
+
         static IEnumerable<MonsterAI> AliveDrones() { Alive(); return drones; }
 
         /// <summary>Drones (this one included) within a distance of a spot, on the same side of the facility's walls.</summary>

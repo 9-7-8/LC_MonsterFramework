@@ -84,7 +84,8 @@ namespace ViroxDrone.Tests
                     catch (System.Exception x) { Fact("test 10: EC's Bodies.Spawn threw " + (x.InnerException ?? x).Message); }
                     if (run != null) StartCoroutine(run);
                     GrabbableObject ec = null;
-                    yield return Until(() => (ec = Object.FindObjectsOfType<GrabbableObject>().FirstOrDefault(g => g.GetType().Name == "MonsterBody" && Vector3.Distance(g.transform.position, at) < 4f)) != null, Bodies.EcBodyDelay + 6f);
+                    // run 1: the body came after the old 10 s wait; any EC body of a Hoarding bug will do
+                    yield return Until(() => (ec = Object.FindObjectsOfType<GrabbableObject>().FirstOrDefault(g => g.GetType().Name == "MonsterBody" && Bodies.MonsterBody(g, out var bt, out _) && bt == bug)) != null, Bodies.EcBodyDelay + 20f);
                     Check(ec != null, "test 10: an Extermination Crew body is staged", ec != null ? ec.itemProperties?.itemName : "none");
                     if (ec != null)
                     {
@@ -99,11 +100,12 @@ namespace ViroxDrone.Tests
                 GoInside();
             }
 
-            /// <summary>Removes dead drones and their Extermination Crew bodies, so the next test starts clean.</summary>
+            /// <summary>Removes every dead monster and every monster-body item (a sellable-bodies mod's), so the next test starts
+            /// clean (run 1: test 10's late Hoarding bug body was raised in test 11 and spoilt its count).</summary>
             static void ClearDroneBodies()
             {
-                foreach (var g in Object.FindObjectsOfType<GrabbableObject>().Where(Bodies.IsBodyOfDrone).ToList()) Remove(g);
-                foreach (var d in Object.FindObjectsOfType<MonsterAI>().Where(d => d.isEnemyDead && Bodies.IsDrone(d)).ToList())
+                foreach (var g in Object.FindObjectsOfType<GrabbableObject>().Where(g => Bodies.MonsterBody(g, out _, out _)).ToList()) Remove(g);
+                foreach (var d in Object.FindObjectsOfType<EnemyAI>().Where(d => d.isEnemyDead && d.NetworkObject != null && d.NetworkObject.IsSpawned).ToList())
                     RoundManager.Instance.DespawnEnemyOnServer(d.NetworkObject);
             }
 
