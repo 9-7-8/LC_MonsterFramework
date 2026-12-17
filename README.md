@@ -41,6 +41,37 @@ Resurrection: `MaxDrones` (0 = no cap; the swarm is the point), `DronesPerBody` 
 `HoverHeight`, `GlowStrength`, `GlowLight`, `LightBrightness`. Monster Framework adds health, damage, speed, spawns and
 volume. The host's settings count.
 
+## How it works
+
+- A Monster Framework monster (`MonsterSpec` + `ViroxDroneMechanic`); it patches no game methods itself. Movement, hits,
+  health, spawns, Coroner and Extermination Crew support come from Monster Framework 0.1.13+.
+- `Bodies.cs` finds bodies: the game's ragdolls, Crew Expendable's `CrewBody`, Extermination Crew's monster bodies, Sell
+  Bodies (Fixed and our fork), VELD's `EnemyScrap` and Remnants' `BodyGrabbableObject`, by type name (soft, no references).
+  A corpse's drone count comes from Extermination Crew's danger score when it's installed (1 + 0.5 per point above the
+  snare flea's), else from the game's power level.
+- Killable check, asked live each time: the monster's `enemyType.canDie`, Everything Can Die Alternative's per-monster switch
+  (by reflection, while its patches are live), Framework monsters' setting; 8 stings with no health lost marks a type
+  unbeatable for the round.
+- Swarm decisions run on the drone's owner five times a second; threat scans twice a second, plus at once on a hit.
+
+## Testing
+
+Debug builds only carry the test harness (`--vd-test`); the release build is checked for test code when packaged.
+
+<details><summary>Test runs (2026-12-17)</summary>
+
+| Run | Build | Result |
+|---|---|---|
+| Solo suite 4-8 | clean-start tests, capped swarm | 75/76 |
+| Solo suite, no cap + killable rule | 30-drone stress at 60 fps, 9% CPU | 79/84 |
+| LAN test 9 (two game copies, host + joiner) | 9cfe441 | host 12/12, joiner 14/14, 0 state differences |
+| Monster Framework self-test with the drone | MF 0.1.13 | 468/469 (a test model's material) |
+| Final solo suite, tests 6-8 and 10-19 | 5ba475e | 97/97 |
+
+</details>
+
+Not yet played by people in a real session.
+
 ## Credits
 
 Virox Drone model: "Numen Drone (rig)" by DM-913 (https://sketchfab.com/3d-models/numen-drone-rig-8add0f00f72a489f90ce36167942ae5d),
