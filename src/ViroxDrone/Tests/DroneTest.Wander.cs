@@ -37,7 +37,8 @@ namespace ViroxDrone.Tests
                 bool fleeWas = Plugin.FleeFromPlayers.Value, huntWas = Plugin.HuntMonsters.Value;
                 Plugin.FleeFromPlayers.Value = false; Plugin.HuntMonsters.Value = false;
                 if (Has("--mb-lan-join")) { yield return LanJoiner(); Plugin.FleeFromPlayers.Value = fleeWas; Plugin.HuntMonsters.Value = huntWas; Finish(); yield break; }
-                if (Has("--mb-lan-host")) { yield return LanHost(); Plugin.FleeFromPlayers.Value = fleeWas; Plugin.HuntMonsters.Value = huntWas; Finish(); yield break; }
+                if (Has("--mb-lan-host")) { NoNaturalSpawns(); yield return Clean(); yield return LanHost();   // run 9: Crew Expendable's 6 bodies on the moon drew the drone first
+                     Plugin.FleeFromPlayers.Value = fleeWas; Plugin.HuntMonsters.Value = huntWas; Finish(); yield break; }
                 NoNaturalSpawns();
                 if (Wants(6)) { yield return Clean(); yield return Run(); }
                 if (Wants(7)) { yield return Clean(); yield return PreyTest(); }
