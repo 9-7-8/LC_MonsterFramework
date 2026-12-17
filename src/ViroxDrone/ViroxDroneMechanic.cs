@@ -118,7 +118,7 @@ namespace ViroxDrone
                 if (unreachable.Contains(code) || Yield(code) <= 0 || !Usable(code)) continue;
                 if (claimed.TryGetValue(code, out var c) && c != null && c != Monster && !c.isEnemyDead) continue;
                 if (!firstSeen.TryGetValue(code, out float seen)) { firstSeen[code] = Time.time; continue; }
-                if (Time.time - seen < Plugin.NoticeDelay.Value + (Net(code) is MonsterAI && Bodies.EcLoaded ? Bodies.EcBodyDelay + 1f : 0f)) continue;
+                if (Time.time - seen < Plugin.NoticeDelay.Value + (Net(code) is EnemyAI ? Bodies.SwapDelay + 1f : 0f)) continue;
                 var at = BodyPos(code);
                 if ((at.y > -80f) != Monster.isOutside) continue;   // the game's own test for outside
                 float d = Vector3.Distance(Monster.transform.position, at);
@@ -136,18 +136,24 @@ namespace ViroxDrone
             var players = Players;
             for (int i = 0; i < players.Length && i < NetBase; i++)
                 if (players[i] != null && players[i].isPlayerDead && players[i].deadBody != null) found.Add(i);
-            if (Plugin.OtherBodies.Value || Plugin.RaiseDrones.Value)
+            if (Plugin.OtherBodies.Value || Plugin.RaiseDrones.Value || Plugin.Corpses.Value)
                 foreach (var g in Object.FindObjectsOfType<GrabbableObject>())
                     if (g != null && g.NetworkObject != null && g.NetworkObject.IsSpawned && Kind(g) != BodyKind.None) found.Add(NetBase + (int)g.NetworkObjectId);
-            // a dead drone's own corpse (with Extermination Crew, only once EC has had its chance to swap it for a body: FindBody waits)
-            if (Plugin.RaiseDrones.Value)
-                foreach (var d in Object.FindObjectsOfType<MonsterAI>())
-                    if (d != null && d.isEnemyDead && Bodies.IsDrone(d) && d.NetworkObject != null && d.NetworkObject.IsSpawned) found.Add(NetBase + (int)d.NetworkObjectId);
+            // dead monsters' corpses, drones' too (FindBody waits until a sellable-bodies mod has had its chance to swap a
+            // corpse for its item; a corpse an Extermination Crew body stands in for is left alone)
+            if (Plugin.RaiseDrones.Value || Plugin.Corpses.Value)
+            {
+                var stoodIn = Bodies.StoodInFor();
+                foreach (var d in Object.FindObjectsOfType<EnemyAI>())
+                    if (d != null && d.isEnemyDead && d.NetworkObject != null && d.NetworkObject.IsSpawned && !stoodIn.Contains(d.NetworkObjectId)
+                        && (Bodies.IsDrone(d) ? Plugin.RaiseDrones.Value : Plugin.Corpses.Value))
+                        found.Add(NetBase + (int)d.NetworkObjectId);
+            }
             foreach (var k in firstSeen.Keys.Where(k => !found.Contains(k)).ToList()) firstSeen.Remove(k);
             return found;
         }
 
-        enum BodyKind { None, Other, Drone }
+        enum BodyKind { None, Other, Drone, Monster }
 
         /// <summary>What a body item is to a drone: another mod's body, a drone's own body (Extermination Crew's), or nothing.</summary>
         static BodyKind Kind(GrabbableObject g)
@@ -158,7 +164,11 @@ namespace ViroxDrone
                 if (r.ragdoll == null || Players.Any(p => p != null && p.deadBody == r.ragdoll)) return BodyKind.None;
                 return Plugin.OtherBodies.Value ? BodyKind.Other : BodyKind.None;
             }
-            if (Bodies.IsEcBodyOfDrone(g)) return Plugin.RaiseDrones.Value ? BodyKind.Drone : BodyKind.None;
+            if (Bodies.MonsterBody(g, out var type, out _))
+            {
+                if (type != null && Bodies.IsDroneType(type)) return Plugin.RaiseDrones.Value ? BodyKind.Drone : BodyKind.None;
+                return Plugin.Corpses.Value ? BodyKind.Monster : BodyKind.None;
+            }
             return Plugin.OtherBodies.Value && Bodies.LooksLikeBody(g) ? BodyKind.Other : BodyKind.None;
         }
 
@@ -167,17 +177,23 @@ namespace ViroxDrone
         {
             if (code < NetBase) return Plugin.DronesPerBody.Value;
             var o = Net(code);
-            if (o is MonsterAI) return Plugin.RaiseDrones.Value ? 1 : 0;
-            if (o is GrabbableObject g) { var k = Kind(g); return k == BodyKind.Drone ? 1 : k == BodyKind.Other ? Plugin.DronesPerBody.Value : 0; }
+            if (o is EnemyAI e) return Bodies.IsDrone(e) ? (Plugin.RaiseDrones.Value ? 1 : 0) : Plugin.Corpses.Value ? Bodies.Drones(e.enemyType) : 0;
+            if (o is GrabbableObject g)
+                switch (Kind(g))
+                {
+                    case BodyKind.Drone: return 1;
+                    case BodyKind.Monster: Bodies.MonsterBody(g, out var t, out int modded); return Bodies.Drones(t, modded);
+                    case BodyKind.Other: return Plugin.DronesPerBody.Value;
+                }
             return 0;
         }
 
-        /// <summary>The networked object behind a code, on this computer: a body item or a dead drone.</summary>
+        /// <summary>The networked object behind a code, on this computer: a body item or a dead monster.</summary>
         static Component Net(int code)
         {
             var sm = NetworkManager.Singleton?.SpawnManager;
             if (code < NetBase || sm == null || !sm.SpawnedObjects.TryGetValue((ulong)(code - NetBase), out var no) || no == null) return null;
-            var m = no.GetComponent<MonsterAI>();
+            var m = no.GetComponent<EnemyAI>();
             if (m != null) return m;
             return no.GetComponent<GrabbableObject>();
         }
@@ -195,7 +211,7 @@ namespace ViroxDrone
             if (code < NetBase) { var b = PlayerBody(code); return b != null && Players[code].isPlayerDead && Usable(b); }
             switch (Net(code))
             {
-                case MonsterAI d: return d.isEnemyDead && d.transform.position.y > -5000f && d.gameObject.activeInHierarchy;   // EC moves a swapped corpse far below
+                case EnemyAI d: return d.isEnemyDead && d.transform.position.y > -5000f && d.gameObject.activeInHierarchy;   // EC and Sell Bodies move a swapped corpse far below
                 case RagdollGrabbableObject r: return Free(r) && Usable(r.ragdoll);
                 case GrabbableObject g: return Free(g);
                 default: return false;
@@ -213,7 +229,7 @@ namespace ViroxDrone
             if (code < NetBase) { var b = PlayerBody(code); return b != null ? BodyPos(b) : Vector3.zero; }
             switch (Net(code))
             {
-                case MonsterAI d: return d.transform.position;
+                case EnemyAI d: return d.transform.position;
                 case RagdollGrabbableObject r when r.ragdoll != null: return BodyPos(r.ragdoll);
                 case GrabbableObject g: return Bodies.Middle(g);
                 default: return Vector3.zero;
@@ -233,7 +249,7 @@ namespace ViroxDrone
             if (code < NetBase) return code < Players.Length ? Players[code].playerUsername + "'s body" : "a body";
             switch (Net(code))
             {
-                case MonsterAI _: return "a dead Virox Drone";
+                case EnemyAI d: return "a dead " + (d.enemyType != null ? d.enemyType.enemyName : d.GetType().Name);
                 case GrabbableObject g: return (g.itemProperties != null ? g.itemProperties.itemName : g.GetType().Name) + $" ({g.GetType().Name})";
                 default: return "a body";
             }
@@ -354,7 +370,7 @@ namespace ViroxDrone
             var thing = Net(body);
             Monster.SendToAll(Consume, body);   // here too, at once
             // a player's body: DeactivateBody (in ConsumeHere) takes it and its carry object, as in the game's Masked conversion
-            if (thing is MonsterAI corpse) RoundManager.Instance.DespawnEnemyOnServer(corpse.NetworkObject);
+            if (thing is EnemyAI corpse) RoundManager.Instance.DespawnEnemyOnServer(corpse.NetworkObject);
             else if (thing is GrabbableObject g && g.NetworkObject != null && g.NetworkObject.IsSpawned) g.NetworkObject.Despawn(true);
             for (int i = 0; i < room; i++)
             {

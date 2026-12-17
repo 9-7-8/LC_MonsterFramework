@@ -21,7 +21,8 @@ namespace ViroxDrone
         internal static ConfigEntry<int> MaxDrones, DronesPerBody;
         internal static ConfigEntry<float> NoticeRange, NoticeDelay, ChannelTime, HoverHeight, GlowStrength, LightLumens;
         internal static ConfigEntry<float> DoorChance;
-        internal static ConfigEntry<bool> GlowLight, LeaveFacility, OtherMonstersHunt, OtherBodies, RaiseDrones;
+        internal static ConfigEntry<bool> GlowLight, LeaveFacility, OtherMonstersHunt, OtherBodies, RaiseDrones, Corpses;
+        internal static ConfigEntry<float> DronesPerDanger;
 
         void Awake()
         {
@@ -35,6 +36,9 @@ namespace ViroxDrone
             // her asks, 2026-12-17: "any other mod that spawns in bodies", and drones "bringing them back up (one to one)"
             OtherBodies = Config.Bind("Resurrection", "OtherBodies", true, "Drones also take apart bodies other mods leave: Crew Expendable's earlier crews, Extermination Crew's monster bodies, and any other mod's body, corpse or ragdoll item (DronesPerBody drones each). The host's setting counts.");
             RaiseDrones = Config.Bind("Resurrection", "RaiseDrones", true, "A drone brings a dead drone back up, one for one, whatever killed it (with Extermination Crew, from the drone's body). The host's setting counts.");
+            // her rule, 2026-12-17: "ANY corpse ... proportional to the power level of the monster: a snare flea is one, a nut cracker is three"
+            Corpses = Config.Bind("Resurrection", "Corpses", true, "Drones also take apart dead monsters, or a sellable-bodies mod's body of one (Extermination Crew, Sell Bodies): more drones from a more dangerous monster (DronesPerDanger). The host's setting counts.");
+            DronesPerDanger = Config.Bind("Resurrection", "DronesPerDanger", 0.5f, new ConfigDescription("Drones from a dead monster: 1 for a snare flea, plus this many for each point of Extermination Crew's danger score above the snare flea's (0.5: a Nutcracker gives 3, a Forest Keeper 4). Without Extermination Crew, the monster's power level, rounded. Always at least 1; capped by MaxDrones.", new AcceptableValueRange<float>(0f, 3f)));
             LeaveFacility = Config.Bind("Wandering", "LeaveFacility", true, "Drones wander in and out of the facility through its doors, like the Masked. Nothing leads them toward the crew. The host's setting counts.");
             DoorChance = Config.Bind("Wandering", "DoorChance", 0.35f, new ConfigDescription("Every one to two and a half minutes of roaming, the chance a drone heads for the nearest door and goes through.", new AcceptableValueRange<float>(0f, 1f)));
             OtherMonstersHunt = Config.Bind("Wandering", "OtherMonstersHunt", true, "Other monsters hunt drones the way they hunt players (they're often killed off this way). Needs a restart; everyone should use the same setting.");

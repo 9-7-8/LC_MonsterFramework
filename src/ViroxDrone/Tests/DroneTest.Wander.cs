@@ -10,7 +10,7 @@ using Object = UnityEngine.Object;
 namespace ViroxDrone.Tests
 {
     /// <summary>Design tests 7 (other monsters hunt drones) and 8 (drones go in and out through the doors), solo, with
-    /// --vd-test. Pick tests with --vd-tests 6,7,8,10,11 (all of them when it's left out; 9 is the LAN test). Same lines as test 6.</summary>
+    /// --vd-test. Pick tests with --vd-tests 6,7,8,10,11,12 (all of them when it's left out; 9 is the LAN test). Same lines as test 6.</summary>
     internal static partial class DroneTest
     {
         static readonly AccessTools.FieldRef<ViroxDroneMechanic, float> NextDoorThought = AccessTools.FieldRefAccess<ViroxDroneMechanic, float>("nextDoorThought");
@@ -39,6 +39,7 @@ namespace ViroxDrone.Tests
                 if (Wants(8)) yield return DoorTest();
                 if (Wants(10)) yield return OtherBodiesTest();
                 if (Wants(11)) yield return RaiseDroneTest();
+                if (Wants(12)) yield return CorpseTest();
                 Finish();
             }
 

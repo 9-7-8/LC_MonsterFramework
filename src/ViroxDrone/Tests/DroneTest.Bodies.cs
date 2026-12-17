@@ -7,7 +7,7 @@ using Object = UnityEngine.Object;
 
 namespace ViroxDrone.Tests
 {
-    /// <summary>Design tests 10 (other mods' bodies) and 11 (a drone raises a dead drone, one for one), solo, with --vd-test.
+    /// <summary>Design tests 10 (other mods' bodies), 11 (a drone raises a dead drone, one for one) and 12 (any dead monster, by danger), solo, with --vd-test.
     /// 10 stages a Crew Expendable body (CrewBody.Spawn) and an Extermination Crew body (EC's own Bodies.Spawn, for a Hoarding
     /// bug); each mod that isn't installed is a FACT, not a FAIL. Same lines as test 6.</summary>
     internal static partial class DroneTest
@@ -65,7 +65,7 @@ namespace ViroxDrone.Tests
                     }
                 }
                 KillDrones();
-                yield return new WaitForSeconds(Bodies.EcBodyDelay + 1.5f);   // the killed drones' own EC bodies appear (test 11's subject)
+                yield return new WaitForSeconds(Bodies.SwapDelay + 1.5f);   // the killed drones' own EC bodies appear (test 11's subject)
                 ClearDroneBodies();
 
                 // Extermination Crew: a monster body (EC's Bodies.Spawn coroutine, as after a kill, for a Hoarding bug)
@@ -89,12 +89,12 @@ namespace ViroxDrone.Tests
                     if (ec != null)
                     {
                         yield return new WaitForSeconds(2f);
-                        Check(Bodies.LooksLikeBody(ec) && !Bodies.IsEcBodyOfDrone(ec), "test 10: the drone counts it as another mod's body");
-                        yield return RaiseItem(ec, "ec body", Plugin.DronesPerBody.Value);
+                        Check(Bodies.MonsterBody(ec, out var et, out _) && et == bug, "test 10: the drone reads it as a Hoarding bug's body", et != null ? et.enemyName : "unknown");
+                        yield return RaiseItem(ec, "ec body", Bodies.Drones(bug));
                     }
                 }
                 KillDrones();
-                yield return new WaitForSeconds(Bodies.EcBodyDelay + 1.5f);
+                yield return new WaitForSeconds(Bodies.SwapDelay + 1.5f);
                 ClearDroneBodies();
                 GoInside();
             }
@@ -102,7 +102,7 @@ namespace ViroxDrone.Tests
             /// <summary>Removes dead drones and their Extermination Crew bodies, so the next test starts clean.</summary>
             static void ClearDroneBodies()
             {
-                foreach (var g in Object.FindObjectsOfType<GrabbableObject>().Where(Bodies.IsEcBodyOfDrone).ToList()) Remove(g);
+                foreach (var g in Object.FindObjectsOfType<GrabbableObject>().Where(Bodies.IsBodyOfDrone).ToList()) Remove(g);
                 foreach (var d in Object.FindObjectsOfType<MonsterAI>().Where(d => d.isEnemyDead && Bodies.IsDrone(d)).ToList())
                     RoundManager.Instance.DespawnEnemyOnServer(d.NetworkObject);
             }
@@ -113,6 +113,66 @@ namespace ViroxDrone.Tests
                 if (g.NetworkObject != null && g.NetworkObject.IsSpawned) g.NetworkObject.Despawn(true); else Object.Destroy(g.gameObject);
             }
 
+            // ---------------- 12. any dead monster, by danger ----------------
+            /// <summary>Her rule: a snare flea's corpse gives 1 drone, a Nutcracker's 3. Each is spawned, killed by nobody, and
+            /// whatever stands for it afterwards (its corpse, or a sellable-bodies mod's item) must become that many drones,
+            /// once. Sell Bodies' or Extermination Crew's swap is whichever is installed.</summary>
+            IEnumerator CorpseTest()
+            {
+                Fact($"test 12: dead monsters, more drones for more dangerous ones (swap delay {Bodies.SwapDelay:0.0} s)");
+                if (Drone == null) yield break;
+                if (!Plugin.Corpses.Value) { Fact("Corpses is off: test 12 skipped"); yield break; }
+                foreach (var (name, want) in new[] { ("Centipede", 1), ("Nutcracker", 3) })
+                {
+                    var type = Resources.FindObjectsOfTypeAll<EnemyType>().FirstOrDefault(e => e.enemyName == name && e.enemyPrefab != null);
+                    if (type == null) { Fact($"test 12: no {name} loaded: skipped"); continue; }
+                    int n = Bodies.Drones(type);
+                    if (Bodies.EcLoaded) Check(n == want, $"test 12: a {name} is worth {want} drone{(want == 1 ? "" : "s")}", n.ToString());
+                    else Fact($"test 12: without Extermination Crew a {name} is worth {n} (her anchors need its danger scores)");
+                    KillDrones();
+                    yield return new WaitForSeconds(Bodies.SwapDelay + 1.5f);
+                    ClearDroneBodies();
+                    Check(GoInside(), $"test 12 {name}: stands inside");
+                    yield return new WaitForSeconds(1f);
+                    var spot = OnNav(Me.transform.position + Me.transform.forward * 4f);
+                    var r = RoundManager.Instance.SpawnEnemyGameObject(spot, 0f, -1, type);
+                    var e = r.TryGet(out var no) ? no.GetComponent<EnemyAI>() : null;
+                    Check(e != null, $"test 12 {name}: spawns");
+                    if (e == null) continue;
+                    yield return new WaitForSeconds(0.5f);
+                    e.KillEnemyOnOwnerClient(false);   // killed by nobody
+                    yield return Until(() => e == null || e.isEnemyDead, 3f);
+                    Check(e == null || e.isEnemyDead, $"test 12 {name}: is killed");
+                    ParkInside(FarInside(spot, 35f));
+                    var raiser = Spawn(spot + Vector3.right * 6f);
+                    int before = Drones().Length; float t0 = Time.time;
+                    int code = -1;
+                    yield return Until(() => (code = AnyChannel()) >= 0, Bodies.SwapDelay + Plugin.NoticeDelay.Value + 25f);
+                    Check(code >= 0, $"test 12 {name}: a drone starts on what it left", code >= 0 ? $"{Time.time - t0:0.0} s, code {code}" : "nothing");
+                    if (code < 0) continue;
+                    yield return LookAt(raiser != null ? raiser.transform.position : spot);
+                    yield return Picture("corpse-" + name.ToLowerInvariant());
+                    yield return Until(() => Drones().Length > before, Plugin.ChannelTime.Value + 6f);
+                    yield return new WaitForSeconds(2f);
+                    int got = Drones().Length - before;
+                    Check(got == Mathf.Min(n, Plugin.MaxDrones.Value - before), $"test 12 {name}: {n} new drone{(n == 1 ? "" : "s")}", $"{before} -> {Drones().Length}");
+                    // the corpse and a mod's body are never both taken
+                    yield return new WaitForSeconds(Bodies.SwapDelay + Plugin.NoticeDelay.Value + Plugin.ChannelTime.Value + 4f);
+                    Check(Drones().Length - before == got, $"test 12 {name}: and none more from the same monster", $"{before} -> {Drones().Length}");
+                    KillDrones();
+                }
+                yield return new WaitForSeconds(Bodies.SwapDelay + 1.5f);
+                ClearDroneBodies();
+                GoInside();
+            }
+
+            /// <summary>The code of any body a drone is working on now, or -1.</summary>
+            static int AnyChannel()
+            {
+                foreach (var d in Drones()) if (d.Mechanic is ViroxDroneMechanic m && ChannelPlayer(m) >= 0) return ChannelPlayer(m);
+                return -1;
+            }
+
             // ---------------- 11. a drone raises a dead drone ----------------
             IEnumerator RaiseDroneTest()
             {
@@ -120,7 +180,7 @@ namespace ViroxDrone.Tests
                 if (Drone == null) yield break;
                 if (!Plugin.RaiseDrones.Value) { Fact("RaiseDrones is off: test 11 skipped"); yield break; }
                 KillDrones();
-                yield return new WaitForSeconds(Bodies.EcBodyDelay + 1.5f);
+                yield return new WaitForSeconds(Bodies.SwapDelay + 1.5f);
                 ClearDroneBodies();
                 Check(GoInside(), "test 11: stands inside");
                 yield return new WaitForSeconds(1f);
@@ -161,7 +221,7 @@ namespace ViroxDrone.Tests
                 yield return LookAt(spot, 5f);
                 yield return Picture("drone-raised");
                 KillDrones();
-                yield return new WaitForSeconds(Bodies.EcBodyDelay + 1.5f);
+                yield return new WaitForSeconds(Bodies.SwapDelay + 1.5f);
                 ClearDroneBodies();
             }
         }
