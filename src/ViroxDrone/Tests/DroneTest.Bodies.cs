@@ -147,6 +147,8 @@ namespace ViroxDrone.Tests
                     Check(e == null || e.isEnemyDead, $"test 12 {name}: is killed");
                     ParkInside(FarInside(spot, 35f));
                     var raiser = Spawn(spot + Vector3.right * 6f);
+                    // run 3: counted the same frame it spawned, before it was a drone (0 -> 1 read as "1 new")
+                    yield return Until(() => raiser != null && Drones().Contains(raiser), 5f);
                     int before = Drones().Length; float t0 = Time.time;
                     int code = -1;
                     yield return Until(() => (code = AnyChannel()) >= 0, Bodies.SwapDelay + Plugin.NoticeDelay.Value + 25f);
@@ -155,6 +157,7 @@ namespace ViroxDrone.Tests
                     yield return LookAt(raiser != null ? raiser.transform.position : spot);
                     yield return Picture("corpse-" + name.ToLowerInvariant());
                     yield return Until(() => Drones().Length > before, Plugin.ChannelTime.Value + 6f);
+                    yield return new WaitForSeconds(1.5f);   // all of one body's drones spawn
                     yield return new WaitForSeconds(2f);
                     int got = Drones().Length - before;
                     Check(got == Mathf.Min(n, Plugin.MaxDrones.Value - before), $"test 12 {name}: {n} new drone{(n == 1 ? "" : "s")}", $"{before} -> {Drones().Length}");

@@ -42,10 +42,10 @@ namespace ViroxDrone.Tests
             {
                 bool flee = Plugin.FleeFromPlayers.Value, hunt = Plugin.HuntMonsters.Value, follow = Plugin.FollowOthers.Value;
                 Plugin.FleeFromPlayers.Value = true; Plugin.HuntMonsters.Value = true; Plugin.FollowOthers.Value = true;
-                if (Wants(13)) yield return ClusterTest();
-                if (Wants(14)) yield return LoneFleeTest();
-                if (Wants(15)) yield return FightTest();
-                if (Wants(16)) yield return HuntPlayerTest();
+                if (Wants(13)) { yield return Clean(); yield return ClusterTest(); }
+                if (Wants(14)) { yield return Clean(); yield return LoneFleeTest(); }
+                if (Wants(15)) { yield return Clean(); yield return FightTest(); }
+                if (Wants(16)) { yield return Clean(); yield return HuntPlayerTest(); }
                 Plugin.FleeFromPlayers.Value = flee; Plugin.HuntMonsters.Value = hunt; Plugin.FollowOthers.Value = follow;
             }
 

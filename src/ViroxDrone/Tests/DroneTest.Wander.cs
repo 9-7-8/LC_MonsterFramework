@@ -38,15 +38,41 @@ namespace ViroxDrone.Tests
                 Plugin.FleeFromPlayers.Value = false; Plugin.HuntMonsters.Value = false;
                 if (Has("--mb-lan-join")) { yield return LanJoiner(); Plugin.FleeFromPlayers.Value = fleeWas; Plugin.HuntMonsters.Value = huntWas; Finish(); yield break; }
                 if (Has("--mb-lan-host")) { yield return LanHost(); Plugin.FleeFromPlayers.Value = fleeWas; Plugin.HuntMonsters.Value = huntWas; Finish(); yield break; }
-                if (Wants(6)) yield return Run();
-                if (Wants(7)) yield return PreyTest();
-                if (Wants(8)) yield return DoorTest();
-                if (Wants(10)) yield return OtherBodiesTest();
-                if (Wants(11)) yield return RaiseDroneTest();
-                if (Wants(12)) yield return CorpseTest();
+                NoNaturalSpawns();
+                if (Wants(6)) { yield return Clean(); yield return Run(); }
+                if (Wants(7)) { yield return Clean(); yield return PreyTest(); }
+                if (Wants(8)) { yield return Clean(); yield return DoorTest(); }
+                if (Wants(10)) { yield return Clean(); yield return OtherBodiesTest(); }
+                if (Wants(11)) { yield return Clean(); yield return RaiseDroneTest(); }
+                if (Wants(12)) { yield return Clean(); yield return CorpseTest(); }
+                yield return Clean();
                 Plugin.FleeFromPlayers.Value = fleeWas; Plugin.HuntMonsters.Value = huntWas;
                 yield return SwarmTests();
                 Finish();
+            }
+
+            /// <summary>Run 3: monsters the game spawned (a framework test monster that hunts drones, Extermination Crew's early
+            /// monsters) killed the tests' drones, and leftover drone bodies were raised in the next test. No more natural spawns.</summary>
+            static void NoNaturalSpawns()
+            {
+                var rm = RoundManager.Instance; if (rm == null) return;
+                rm.currentMaxInsidePower = 0f; rm.currentMaxOutsidePower = 0f; rm.currentMaxDaytimePower = 0f;
+                rm.currentEnemyPower = 999f; rm.currentOutsideEnemyPower = 999f; rm.currentDaytimeEnemyPower = 999f;
+            }
+
+            /// <summary>Before each test: every drone and every other monster gone, and every body (players' stay; the tests stage
+            /// their own), so counts start from nothing.</summary>
+            IEnumerator Clean()
+            {
+                NoNaturalSpawns();
+                KillDrones();
+                foreach (var e in RoundManager.Instance.SpawnedEnemies.Where(e => e != null && !Bodies.IsDrone(e)).ToList()) Remove(e);
+                yield return new WaitForSeconds(Bodies.SwapDelay + 1.5f);
+                ClearDroneBodies();
+                foreach (var g in Object.FindObjectsOfType<GrabbableObject>().Where(g => g != null && !(g is RagdollGrabbableObject) && Bodies.LooksLikeBody(g)).ToList()) Remove(g);
+                foreach (var d in Object.FindObjectsOfType<MonsterAI>().Where(m => m != null && m.Type == Drone && m.isEnemyDead).ToList()) Remove(d);
+                yield return new WaitForSeconds(0.5f);
+                Fact($"clean: {Drones().Length} drones, {RoundManager.Instance.SpawnedEnemies.Count(e => e != null && !e.isEnemyDead)} monsters alive");
             }
 
             static void KillDrones() { foreach (var d in Drones()) Api.Damage(d, 1000, Me); }
