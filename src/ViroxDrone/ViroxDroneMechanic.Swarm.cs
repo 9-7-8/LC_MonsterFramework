@@ -261,8 +261,9 @@ namespace ViroxDrone
         }
 
         // the fallback: a fight that never takes health off (a mod that blocks damage) marks the type unbeatable for the round
+        // counted over all the drones on it (run 7: spread over 7 drones, no one drone reached 8 before the fight broke off)
         const int StingsToTell = 8;
-        int fightStings, fightHp0;
+        static readonly Dictionary<EnemyAI, (int stings, int hp)> stingsOn = new Dictionary<EnemyAI, (int, int)>();
 
         /// <summary>Drones it takes to beat this monster: FightBase + FightPerDanger x its danger (snare flea 1, Nutcracker 3).</summary>
         internal static int Needed(EnemyAI t) => Mathf.CeilToInt(Plugin.FightBase.Value + Plugin.FightPerDanger.Value * Bodies.Drones(t.enemyType));
@@ -291,7 +292,7 @@ namespace ViroxDrone
 
         void StartFight(EnemyAI t)
         {
-            fightTarget = t; fightStings = 0; fightHp0 = t.enemyHP;
+            fightTarget = t;
             if (channelEnd > 0f) StopChannel();
             if (goalCode >= 0) Release();
             door = null;
@@ -309,7 +310,7 @@ namespace ViroxDrone
             {
                 if (d == Monster || !d.IsOwner || d.isOutside != Monster.isOutside || !(d.Mechanic is ViroxDroneMechanic m)) continue;
                 if (Vector3.Distance(d.transform.position, at) > Plugin.FightCallRange.Value) continue;
-                if (t != null) { if (m.fightTarget == null) { m.fightTarget = t; m.fightStings = 0; m.StopSearching(); if (m.channelEnd > 0f) m.StopChannel(); if (m.goalCode >= 0) m.Release(); } }
+                if (t != null) { if (m.fightTarget == null) { m.fightTarget = t; m.StopSearching(); if (m.channelEnd > 0f) m.StopChannel(); if (m.goalCode >= 0) m.Release(); } }
                 else if (m.fightTarget == null) { m.rallyTo = at; m.rallyUntil = Time.time + 6f; }
             }
         }
@@ -326,10 +327,13 @@ namespace ViroxDrone
             if (t is MonsterAI mt) Api.Damage(mt, hit, null);
             else t.HitEnemyOnLocalClient(hit, (at - Monster.transform.position).normalized, null, true, -1);
             Monster.PlaySound("attack");
-            if (fightStings == 0) fightHp0 = t.enemyHP + hit;   // joined a fight: count from its health now
-            if (++fightStings >= StingsToTell && !t.isEnemyDead && t.enemyHP >= fightHp0 && unbeatable.Add(t.enemyType))
+            foreach (var k in stingsOn.Keys.Where(k => k == null || k.isEnemyDead).ToList()) stingsOn.Remove(k);
+            if (!stingsOn.TryGetValue(t, out var s) || t.enemyHP < s.hp) s = (0, t.enemyHP);   // health went down: it can be hurt, count again
+            s.stings++; stingsOn[t] = s;
+            if (s.stings >= StingsToTell && !t.isEnemyDead && unbeatable.Add(t.enemyType))
             {
-                Plugin.Log.LogInfo($"VD FACT Virox Drones: {t.enemyType.enemyName} took {fightStings} stings without losing health; left alone this round");
+                stingsOn.Remove(t);
+                Plugin.Log.LogInfo($"VD FACT Virox Drones: {t.enemyType.enemyName} took {s.stings} stings without losing health; left alone this round");
                 killableLogged.Remove(t.enemyType);
                 EndFight();
             }
@@ -337,7 +341,7 @@ namespace ViroxDrone
 
         void EndFight()
         {
-            fightTarget = null; fightStings = 0;
+            fightTarget = null;
             if (Monster.currentBehaviourStateIndex == 0 && (Monster.currentSearch == null || !Monster.currentSearch.inProgress)) Monster.StartSearch(Monster.transform.position);
         }
 

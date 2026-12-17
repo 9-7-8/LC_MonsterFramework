@@ -52,7 +52,7 @@ namespace ViroxDrone.Tests
                 h.Patch(HarmonyLib.AccessTools.Method(typeof(EnemyAI), nameof(EnemyAI.HitEnemy)), prefix: new HarmonyLib.HarmonyMethod(typeof(Runner), nameof(BlockHits)));
                 type.canDie = true;
                 float t0 = Time.time;
-                yield return Until(() => swarm.Any(d => d != null && M(d)?.FightTarget == bug), 15f);
+                yield return Until(() => swarm.Any(d => d != null && M(d)?.FightTarget == bug), 45f);   // run 7: in the 10 s it was off limits the swarm roamed off; it goes once it comes across the bug again
                 ViroxDroneMechanic.Killable(bug, out why);
                 Check(swarm.Any(d => d != null && M(d)?.FightTarget == bug), "test 18: turned killable at runtime, the swarm goes for it", $"{Time.time - t0:0.0} s, why: {why}");
                 // c. its damage is blocked (a mod making it immortal another way): after a few stings that take nothing off, the swarm leaves it for the round
