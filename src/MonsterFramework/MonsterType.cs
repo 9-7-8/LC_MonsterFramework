@@ -14,6 +14,11 @@ namespace MonsterFramework
     /// <summary>One registered monster: its spec, its settings, the game's EnemyType and the network prefab built for it.</summary>
     public class MonsterType
     {
+        static AudioClip silence;
+        /// <summary>A silent 1-sample clip for the game's sound fields it plays without checking for null.</summary>
+        internal static AudioClip Silence => silence != null ? silence : (silence = AudioClip.Create("MonsterFramework_silence", 1, 1, 44100, false));
+
+
         internal static readonly List<MonsterType> All = new List<MonsterType>();
 
         public MonsterSpec Spec { get; private set; }
@@ -90,7 +95,7 @@ namespace MonsterFramework
             e.loudnessMultiplier = 1f;
             e.SizeLimit = NavSizeLimit.NoLimit;
             e.hitBodySFX = null;   // the framework plays its hurt sounds itself (variants, volume setting)
-            e.deathSFX = null;
+            e.deathSFX = Silence;   // the game's death code plays this without a null check (Virox run 3: 77 "null AudioClip" warnings); the framework plays its own die sound
             EnemyType = e;
 
             var p = LethalLib.Modules.NetworkPrefabs.CreateNetworkPrefab("MonsterFramework_" + Key);
@@ -133,7 +138,7 @@ namespace MonsterFramework
             ai.enemyType = e;
             ai.eye = eye.transform;
             ai.creatureSFX = sfx; ai.creatureVoice = voice;
-            ai.dieSFX = null;      // played by the framework (see MonsterAI.KillEnemy)
+            ai.dieSFX = Silence;   // played by the framework (see MonsterAI.KillEnemy); silent, not null, for the game's unchecked PlayOneShot
             ai.AIIntervalTime = 0.2f;
             ai.updatePositionThreshold = 0.25f;
             ai.syncMovementSpeed = 0.22f;
