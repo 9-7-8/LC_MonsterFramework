@@ -84,13 +84,13 @@ namespace ViroxDrone.Tests
                 var spot = OnNav(Me.transform.position + Me.transform.forward * 5f);
                 ParkInside(FarInside(spot, 35f));
                 yield return new WaitForSeconds(1f);
-                // a. three drones, one of them on a body, and a Hoarding bug that needs more
+                // a. three drones, one of them on a body, and a Nutcracker that needs more (a calm Hoarding bug is harmless: part c)
                 var swarm = new System.Collections.Generic.List<MonsterAI>();
                 yield return SpawnSwarm(spot, 3, 2f, swarm);
                 var body = StageBody(2, OnNav(spot + Vector3.left * 2f));
                 yield return new WaitForSeconds(Plugin.NoticeDelay.Value + 2f);
-                var bug = SpawnGame("Hoarding bug", spot + Vector3.forward * 6f);
-                Check(bug != null, "test 19: a Hoarding bug spawns", bug != null ? $"needs {ViroxDroneMechanic.Needed(bug)}, 3 here" : "");
+                var bug = SpawnGame("Nutcracker", spot + Vector3.forward * 6f);
+                Check(bug != null, "test 19: a Nutcracker spawns", bug != null ? $"needs {ViroxDroneMechanic.Needed(bug)}, 3 here" : "");
                 if (bug == null) { KillDrones(); yield break; }
                 int hp0 = bug.enemyHP;
                 float d0 = swarm.Where(d => d != null).Average(d => Vector3.Distance(d.transform.position, bug.transform.position));
@@ -111,7 +111,7 @@ namespace ViroxDrone.Tests
                 // b. eight drones, more than enough, but the monster can't be killed: they still run
                 var big = new System.Collections.Generic.List<MonsterAI>();
                 yield return SpawnSwarm(spot, 8, 2.5f, big);
-                var bug2 = SpawnGame("Hoarding bug", spot + Vector3.forward * 6f);
+                var bug2 = SpawnGame("Nutcracker", spot + Vector3.forward * 6f);
                 if (bug2 == null) { KillDrones(); yield break; }
                 var type = bug2.enemyType; bool canDieWas = type.canDie;
                 // off a second after it spawned (its Start lets Extermination Crew mark it killable); held off by the swarm
@@ -124,6 +124,20 @@ namespace ViroxDrone.Tests
                 Check(allRan, "test 19: eight drones run from one that can't be killed", $"why: {why}, {big.Count(d => d != null && M(d)?.Fleeing == true)} of {big.Count} running");
                 type.canDie = canDieWas;
                 Remove(bug2);
+                KillDrones();
+                yield return new WaitForSeconds(Bodies.SwapDelay + 1.5f);
+                ClearDroneBodies();
+                // c. harmless (the user: "Ignore harmless"): three drones by a calm Hoarding bug don't run
+                var few = new System.Collections.Generic.List<MonsterAI>();
+                yield return SpawnSwarm(spot, 3, 2f, few);
+                var calm = SpawnGame("Hoarding bug", spot + Vector3.forward * 6f);
+                if (calm != null)
+                {
+                    bool ran = false;
+                    for (float end = Time.time + 6f; Time.time < end;) { if (few.Any(d => d != null && M(d)?.Fleeing == true)) ran = true; yield return new WaitForSeconds(0.2f); }
+                    Check(!ran, "test 19: three drones don't run from a calm Hoarding bug (harmless)", ViroxDroneMechanic.Harmless(calm) ? "harmless" : "counted as able to hurt");
+                    Remove(calm);
+                }
                 KillDrones();
             }
 

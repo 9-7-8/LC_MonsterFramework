@@ -199,6 +199,7 @@ namespace ViroxDrone
             foreach (var t in rm.SpawnedEnemies)
             {
                 if (t == null || t.isEnemyDead || t.enemyType == null || Bodies.IsDrone(t) || t.isOutside != Monster.isOutside || t.transform.position.y < -5000f) continue;
+                if (Harmless(t)) continue;   // the user picked "Ignore harmless": only what can hurt them is run from
                 float d = Vector3.Distance(t.transform.position, me);
                 if (d > Plugin.SwarmSight.Value || d >= best || !Sees(t.transform.position, Plugin.SwarmSight.Value)) continue;
                 if (here < 0) here = DronesNear(me, Plugin.FightCallRange.Value);
@@ -208,6 +209,35 @@ namespace ViroxDrone
                 LogFlee(t, killable ? $"{here} near, {Needed(t)} needed" : "it can't be killed");
             }
             return threatCache;
+        }
+
+        // ---------------- harmless monsters ----------------
+        static readonly HashSet<string> alwaysHarmless = new HashSet<string> { "DocileLocustBeesAI", "DoublewingAI" };   // Roaming locusts, Manticoils
+        static readonly Dictionary<System.Type, System.Reflection.FieldInfo> fieldCache = new Dictionary<System.Type, System.Reflection.FieldInfo>();
+        static readonly HashSet<string> loggedHarmless = new HashSet<string>();
+
+        static object Field(EnemyAI t, string name)
+        {
+            var key = t.GetType();
+            if (!fieldCache.TryGetValue(key, out var f)) fieldCache[key] = f = HarmonyLib.AccessTools.Field(key, name);
+            try { return f?.GetValue(t); } catch { return null; }
+        }
+
+        /// <summary>Can't hurt a drone or a player right now: Roaming locusts, Manticoils, a Maneater still a baby, a Hoarding bug
+        /// that isn't angry, a framework monster that does no damage. Anything unsure counts as able to hurt.</summary>
+        internal static bool Harmless(EnemyAI t)
+        {
+            string why = null;
+            if (t is MonsterAI m) { if (m.Type != null && m.Type.Damage.Value <= 0) why = "does no damage"; }
+            else
+            {
+                string cls = t.GetType().Name;
+                if (alwaysHarmless.Contains(cls)) why = "passive";
+                else if (cls == "CaveDwellerAI" && Field(t, "adult") is bool adult && !adult) why = "a baby";
+                else if (cls == "HoarderBugAI" && Field(t, "angryTimer") is float angry && angry <= 0f && t.currentBehaviourStateIndex != 2) why = "not angry";
+            }
+            if (why != null && loggedHarmless.Add(t.enemyType.enemyName + why)) Plugin.Log.LogInfo($"Virox Drones don't run from a {t.enemyType.enemyName}: harmless ({why})");
+            return why != null;
         }
 
         static void LogFlee(EnemyAI t, string why)
