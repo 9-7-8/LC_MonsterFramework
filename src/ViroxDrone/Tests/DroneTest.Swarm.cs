@@ -34,7 +34,9 @@ namespace ViroxDrone.Tests
                 Check(bug != null, "test 18: a Hoarding bug spawns");
                 if (bug == null) yield break;
                 var type = bug.enemyType; bool canDieWas = type.canDie;
-                // a. the game (or a mod) says it can't die: never picked
+                // a. the game (or a mod) says it can't die: never picked. Run 5: set in the frame it spawned, so its Start (a frame
+                // later) let Extermination Crew mark it killable again, and the swarm rightly killed it
+                yield return new WaitForSeconds(1f);
                 type.canDie = false;
                 var swarm = new System.Collections.Generic.List<MonsterAI>();
                 yield return SpawnSwarm(spot, ViroxDroneMechanic.Needed(bug) + 2, 2f, swarm);

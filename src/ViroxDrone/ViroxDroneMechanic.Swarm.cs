@@ -106,6 +106,11 @@ namespace ViroxDrone
         {
             var best = Monster;
             if (!Plugin.FollowOthers.Value) return best;
+            // run 5: a follower lost its leader as soon as it turned a corner (no line of sight) and stopped, so the swarm
+            // fell apart. The one it follows stays its leader while it's within half again SwarmSight, seen or not.
+            if (following != null && following != Monster && !following.isEnemyDead && Older(following, Monster)
+                && Vector3.Distance(following.transform.position, Monster.transform.position) <= Plugin.SwarmSight.Value * 1.5f)
+                best = following;
             foreach (var d in AliveDrones())
             {
                 if (d == Monster || !Older(d, best)) continue;
