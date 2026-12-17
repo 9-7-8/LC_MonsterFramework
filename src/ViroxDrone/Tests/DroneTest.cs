@@ -187,7 +187,8 @@ namespace ViroxDrone.Tests
                 Fact($"second body {(body2 == null || body2.deactivated ? "taken later" : "still there")}; {Drones().Length} drones alive");
                 ClearBody(2);
 
-                // 3. the cap: with MaxDrones alive, no drone goes for a body
+                // 3. the cap, opt-in only (the user: no cap by default): with MaxDrones set to 8 and 8 alive, no drone goes for a body
+                int capWas = Plugin.MaxDrones.Value; Plugin.MaxDrones.Value = 8;
                 for (int n = Drones().Length; n < Plugin.MaxDrones.Value; n++) Spawn(bodyAt + Quaternion.Euler(0f, n * 45f, 0f) * Vector3.forward * 3f);
                 yield return new WaitForSeconds(2f);
                 int capped = Drones().Length;
@@ -195,9 +196,10 @@ namespace ViroxDrone.Tests
                 var body3 = StageBody(3, OnNav(bodyAt + Vector3.back * 4f));
                 yield return new WaitForSeconds(Plugin.NoticeDelay.Value + 12f);
                 bool anyChannel = Drones().Any(d => d.Mechanic is ViroxDroneMechanic m && ChannelPlayer(m) == 3);
-                Check(capped >= Plugin.MaxDrones.Value && !anyChannel && body3 != null && !body3.deactivated, $"at {Plugin.MaxDrones.Value} drones none goes for a body", $"{capped} alive, channel {anyChannel}, {Drones().Length} now");
+                Check(capped >= Plugin.MaxDrones.Value && !anyChannel && body3 != null && !body3.deactivated, $"with MaxDrones set to {Plugin.MaxDrones.Value} (opt-in), none goes for a body at that many", $"{capped} alive, channel {anyChannel}, {Drones().Length} now");
                 yield return LookAt(body3.transform.position, 5f);
                 yield return Picture("cap");
+                Plugin.MaxDrones.Value = capWas;
                 ClearBody(3);
                 foreach (var d in Drones()) Api.Damage(d, 1000, Me);
             }

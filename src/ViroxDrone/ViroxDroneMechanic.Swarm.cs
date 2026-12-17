@@ -90,7 +90,18 @@ namespace ViroxDrone
         }
 
         /// <summary>The oldest drone this one sees (itself if it sees none older): the one it follows.</summary>
+        MonsterAI leaderCache; float leaderAt = -1f;
+
+        /// <summary>The leader, worked out at most twice a second per drone (each check can cast a line of sight to every
+        /// older drone in range, which adds up in an uncapped swarm of dozens).</summary>
         internal MonsterAI Leader()
+        {
+            if (Time.time - leaderAt < 0.5f && leaderCache != null && !leaderCache.isEnemyDead) return leaderCache;
+            leaderAt = Time.time;
+            return leaderCache = FindLeader();
+        }
+
+        MonsterAI FindLeader()
         {
             var best = Monster;
             if (!Plugin.FollowOthers.Value) return best;

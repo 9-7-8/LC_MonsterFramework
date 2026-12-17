@@ -160,7 +160,7 @@ namespace ViroxDrone.Tests
                     yield return new WaitForSeconds(1.5f);   // all of one body's drones spawn
                     yield return new WaitForSeconds(2f);
                     int got = Drones().Length - before;
-                    Check(got == Mathf.Min(n, Plugin.MaxDrones.Value - before), $"test 12 {name}: {n} new drone{(n == 1 ? "" : "s")}", $"{before} -> {Drones().Length}");
+                    Check(got == (ViroxDroneMechanic.Capped ? Mathf.Min(n, Plugin.MaxDrones.Value - before) : n), $"test 12 {name}: {n} new drone{(n == 1 ? "" : "s")}", $"{before} -> {Drones().Length}");
                     // the corpse and a mod's body are never both taken
                     yield return new WaitForSeconds(Bodies.SwapDelay + Plugin.NoticeDelay.Value + Plugin.ChannelTime.Value + 4f);
                     Check(Drones().Length - before == got, $"test 12 {name}: and none more from the same monster", $"{before} -> {Drones().Length}");

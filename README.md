@@ -34,7 +34,7 @@ they kill becomes more drones.
 
 ## Settings
 
-Resurrection: `MaxDrones` (8), `DronesPerBody` (2, 0 turns it off), `OtherBodies` (on), `RaiseDrones` (on), `Corpses` (on), `DronesPerDanger` (0.5), `NoticeRange` (30 m), `NoticeDelay` (2 s),
+Resurrection: `MaxDrones` (0 = no cap; the swarm is the point), `DronesPerBody` (2, 0 turns it off), `OtherBodies` (on), `RaiseDrones` (on), `Corpses` (on), `DronesPerDanger` (0.5), `NoticeRange` (30 m), `NoticeDelay` (2 s),
 `ConvertTime` (4 s). Swarm: `FollowOthers` (on), `SwarmSight` (20 m), `SwarmRange` (15 m), `FleeFromPlayers` (on), `SwarmToHuntPlayers` (5),
 `HuntMonsters` (on), `FightBase` (1) and `FightPerDanger` (2): drones needed to attack a monster, `FightCallRange` (30 m),
 `MonsterSting` (1). Wandering: `LeaveFacility` (on), `DoorChance` (0.35), `OtherMonstersHunt` (on, restart). Looks:

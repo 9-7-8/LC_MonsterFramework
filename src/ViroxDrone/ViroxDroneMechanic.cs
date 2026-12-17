@@ -21,7 +21,7 @@ namespace ViroxDrone
     ///   - a dead Virox Drone (RaiseDrones), killed by anything: it comes back up, one for one. With Extermination Crew the
     ///     corpse is swapped for EC's body after a moment, so then the drone raises that body instead (also one for one),
     ///     never both.
-    ///   All are capped by MaxDrones. Only bodies every computer knows are taken: a player's (by slot) or a networked object
+    ///   No cap by default (MaxDrones 0); a player can set one. Only bodies every computer knows are taken: a player's (by slot) or a networked object
     ///   (by its id); a ragdoll that exists on one computer only is left alone.
     /// - Wandering: like the Masked it goes in and out of the facility through its doors, but nothing leads it to the crew:
     ///   it only follows someone it sees, slowly, and gives up once they're out of sight (LoseSightAfter in the spec).
@@ -59,6 +59,13 @@ namespace ViroxDrone
         Light light; HDAdditionalLightData lightData; Color glowColour = new Color(0.4f, 1f, 0.7f);
 
         static int Alive() { drones.RemoveAll(d => d == null || d.isEnemyDead); return drones.Count; }
+
+        /// <summary>the user, 2026-12-17: "Don't cap swarms, the insane swarming is the point of the monster". MaxDrones 0 (the
+        /// default) = no cap; a player can opt into one.</summary>
+        internal static bool Capped => Plugin.MaxDrones.Value > 0;
+        static bool HasRoom() => !Capped || Alive() < Plugin.MaxDrones.Value;
+        static int RoomFor(int n) => Capped ? Mathf.Min(n, Plugin.MaxDrones.Value - Alive()) : n;
+        static string CapText => Capped ? $"at most {Plugin.MaxDrones.Value}" : "no cap";
         static PlayerControllerB[] Players => StartOfRound.Instance != null ? StartOfRound.Instance.allPlayerScripts : new PlayerControllerB[0];
 
         public override void OnSpawn()
@@ -78,6 +85,23 @@ namespace ViroxDrone
         // ---------------- the owner's decisions (five times a second) ----------------
         public override bool OnOwnerInterval()
         {
+#if DEBUG
+            // Debug builds: how much time the drones' decisions cost, and the swarm's size once a minute (an uncapped swarm)
+            Watch.Start();
+            try { return Decide(); }
+            finally
+            {
+                Watch.Stop(); Decisions++;
+                if (Time.time >= nextCountLog) { nextCountLog = Time.time + 60f; Plugin.Log.LogInfo($"VD FACT swarm: {Alive()} drones alive, decisions {Watch.Elapsed.TotalMilliseconds / Mathf.Max(1, Decisions):0.000} ms each on average"); }
+            }
+        }
+        internal static readonly System.Diagnostics.Stopwatch Watch = new System.Diagnostics.Stopwatch();
+        internal static long Decisions;
+        static float nextCountLog;
+
+        bool Decide()
+        {
+#endif
             if (Monster.isEnemyDead) return false;
             if (Monster.currentBehaviourStateIndex == FleeState) { if (channelEnd > 0f) StopChannel(); return false; }
             TakeHuntersHits();
@@ -92,14 +116,14 @@ namespace ViroxDrone
             if (LeaderPicksFight()) return true;   // a live monster the swarm can beat comes before the next body (the bodies wait)
             if (goalCode >= 0)
             {
-                if (!Usable(goalCode) || Alive() >= Plugin.MaxDrones.Value) { Release(); return false; }
+                if (!Usable(goalCode) || !HasRoom()) { Release(); return false; }
                 var at = BodyPos(goalCode);
                 if (Vector3.Distance(Monster.transform.position, at) < 1.8f) { if (Time.time >= rechannelAt) StartChannel(); return true; }
                 if (!Monster.SetDestinationToPosition(at, checkForPath: true)) { unreachable.Add(goalCode); Release(); return false; }
                 Monster.movingTowardsTargetPlayer = false;   // the body comes before any player it was following
                 return true;
             }
-            if (Time.time - bornAt > 3f && Alive() < Plugin.MaxDrones.Value)
+            if (Time.time - bornAt > 3f && HasRoom())
             {
                 int code = FindBody();
                 if (code >= 0)
@@ -177,7 +201,7 @@ namespace ViroxDrone
             return Plugin.OtherBodies.Value && Bodies.LooksLikeBody(g) ? BodyKind.Other : BodyKind.None;
         }
 
-        /// <summary>How many drones a body becomes (before the MaxDrones cap): 0 = it's not taken.</summary>
+        /// <summary>How many drones a body becomes (before any MaxDrones cap): 0 = it's not taken.</summary>
         static int Yield(int code)
         {
             if (code < NetBase) return Plugin.DronesPerBody.Value;
@@ -384,7 +408,7 @@ namespace ViroxDrone
         /// which takes it away for everyone.</summary>
         void Convert(int body)
         {
-            int room = Mathf.Min(Yield(body), Plugin.MaxDrones.Value - Alive());
+            int room = RoomFor(Yield(body));
             if (Monster.isEnemyDead || !Usable(body) || room <= 0) { Monster.SendToAll(ChannelStop, body); Release(); return; }
             var at = BodyPos(body);
             string name = NameOf(body);
@@ -399,7 +423,7 @@ namespace ViroxDrone
                 if (!NavMesh.SamplePosition(at + offset, out var hit, 3f, NavMesh.AllAreas) && !NavMesh.SamplePosition(at, out hit, 5f, NavMesh.AllAreas)) continue;
                 RoundManager.Instance.SpawnEnemyGameObject(hit.position, Random.Range(0f, 360f), -1, Monster.enemyType);
             }
-            Plugin.Log.LogInfo($"A Virox Drone took {name} apart: {room} new drone{(room == 1 ? "" : "s")} ({Alive() + room} alive, at most {Plugin.MaxDrones.Value})");
+            Plugin.Log.LogInfo($"A Virox Drone took {name} apart: {room} new drone{(room == 1 ? "" : "s")} ({Alive() + room} alive, {CapText})");
         }
 
         void ConsumeHere(int body)

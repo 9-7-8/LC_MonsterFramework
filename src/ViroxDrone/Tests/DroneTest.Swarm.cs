@@ -6,7 +6,7 @@ using Object = UnityEngine.Object;
 
 namespace ViroxDrone.Tests
 {
-    /// <summary>Design tests 13-16, the swarm (her design 2026-12-17), solo with --vd-test: 13 the drones gather behind the
+    /// <summary>Design tests 13-17, the swarm (her design 2026-12-17), solo with --vd-test: 13 the drones gather behind the
     /// oldest; 14 a lone drone runs from the player and doesn't sting; 15 a swarm big enough kills a Hoarding bug, the fight
     /// draws in a drone further off, and a small swarm leaves a Nutcracker alone; 16 a big swarm hunts the player. (A snare
     /// flea waits on the ceiling, out of a drone's reach, so 15 uses a Hoarding bug, the next weakest on the ground.)</summary>
@@ -19,6 +19,55 @@ namespace ViroxDrone.Tests
             static ViroxDroneMechanic M(MonsterAI d) => d != null ? d.Mechanic as ViroxDroneMechanic : null;
 
             /// <summary>Spawns drones around a spot, one every 0.4 s (so their ages differ), and waits for their mechanics.</summary>
+            // ---------------- 17. a big swarm (no pass/fail cap: facts to see how it scales) ----------------
+            IEnumerator StressTest()
+            {
+                Fact("test 17: stress, 30 drones (the user: no cap on swarms)");
+                Check(GoInside(), "test 17: stands inside");
+                var spot = OnNav(Me.transform.position + Me.transform.forward * 6f);
+                ParkInside(FarInside(spot, 35f));   // out of their sight, so they roam, follow and cluster rather than chase
+                yield return Measure("no drones", 15f);
+                var swarm = new System.Collections.Generic.List<MonsterAI>();
+                for (int i = 0; i < 30; i++)
+                {
+                    var d = Spawn(spot + Quaternion.Euler(0f, i * 137.5f, 0f) * Vector3.forward * (1.5f + i * 0.15f));
+                    if (d != null) swarm.Add(d);
+                    yield return new WaitForSeconds(0.1f);
+                }
+                yield return new WaitForSeconds(3f);
+                Fact($"test 17: {Drones().Length} drones alive");
+                Check(Drones().Length >= 30, "test 17: 30 drones spawn (nothing caps them)", Drones().Length.ToString());
+#if DEBUG
+                ViroxDroneMechanic.Watch.Reset(); ViroxDroneMechanic.Decisions = 0;
+#endif
+                yield return Measure("30 drones roaming", 20f);
+#if DEBUG
+                Fact($"test 17: drones' decisions {ViroxDroneMechanic.Watch.Elapsed.TotalMilliseconds:0} ms in 20 s over {ViroxDroneMechanic.Decisions} decisions ({ViroxDroneMechanic.Watch.Elapsed.TotalMilliseconds / Mathf.Max(1, ViroxDroneMechanic.Decisions):0.000} ms each, {ViroxDroneMechanic.Watch.Elapsed.TotalMilliseconds / 20.0:0.0} ms a second)");
+#endif
+                // the player walks in: 30 is a swarm, so they hunt
+                Me.TeleportPlayer(OnNav(spot + Vector3.back * 8f));
+                yield return Measure("30 drones hunting the player", 10f);
+                ParkInside(FarInside(spot, 35f));
+                yield return LookAt(spot, 5f);
+                yield return Picture("stress");
+                KillDrones();
+                yield return Measure("30 drones just died (bodies)", 10f);
+            }
+
+            /// <summary>Frame time (average, 95th percentile, worst) and this process's CPU (share of all cores) over a while.</summary>
+            IEnumerator Measure(string what, float seconds)
+            {
+                var frames = new System.Collections.Generic.List<float>();
+                var proc = System.Diagnostics.Process.GetCurrentProcess();
+                var cpu0 = proc.TotalProcessorTime; float t0 = Time.realtimeSinceStartup;
+                while (Time.realtimeSinceStartup - t0 < seconds) { yield return null; frames.Add(Time.unscaledDeltaTime * 1000f); }
+                proc.Refresh();
+                double cpu = (proc.TotalProcessorTime - cpu0).TotalSeconds / (Time.realtimeSinceStartup - t0) / System.Environment.ProcessorCount * 100.0;
+                frames.Sort();
+                float avg = frames.Count > 0 ? frames.Average() : 0f, p95 = frames.Count > 0 ? frames[(int)(frames.Count * 0.95f)] : 0f, worst = frames.Count > 0 ? frames[frames.Count - 1] : 0f;
+                Fact($"test 17: {what}: {Drones().Length} drones, frame {avg:0.0} ms average ({(avg > 0 ? 1000f / avg : 0):0} fps), 95% under {p95:0.0} ms, worst {worst:0.0} ms; game CPU {cpu:0}% of {System.Environment.ProcessorCount} cores");
+            }
+
             IEnumerator SpawnSwarm(Vector3 at, int n, float radius, System.Collections.Generic.List<MonsterAI> into)
             {
                 for (int i = 0; i < n; i++)
@@ -46,6 +95,7 @@ namespace ViroxDrone.Tests
                 if (Wants(14)) { yield return Clean(); yield return LoneFleeTest(); }
                 if (Wants(15)) { yield return Clean(); yield return FightTest(); }
                 if (Wants(16)) { yield return Clean(); yield return HuntPlayerTest(); }
+                if (Wants(17)) { yield return Clean(); yield return StressTest(); }
                 Plugin.FleeFromPlayers.Value = flee; Plugin.HuntMonsters.Value = hunt; Plugin.FollowOthers.Value = follow;
             }
 
@@ -160,7 +210,7 @@ namespace ViroxDrone.Tests
                 // its corpse becomes more drones (the corpse rule), if there's room
                 int before = Drones().Length;
                 yield return new WaitForSeconds(Bodies.SwapDelay + Plugin.NoticeDelay.Value + Plugin.ChannelTime.Value + 8f);
-                Fact($"test 15: drones {before} -> {Drones().Length} after the kill (MaxDrones {Plugin.MaxDrones.Value})");
+                Fact($"test 15: drones {before} -> {Drones().Length} after the kill (MaxDrones {Plugin.MaxDrones.Value}, 0 = no cap)");
                 KillDrones();
                 yield return new WaitForSeconds(Bodies.SwapDelay + 1.5f);
                 ClearDroneBodies();
