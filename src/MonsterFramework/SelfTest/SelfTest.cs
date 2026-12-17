@@ -864,12 +864,13 @@ namespace MonsterFramework
                         Api.Damage(x, 1000, Me);
                         yield return Until(() => x.isEnemyDead, 3f);
                         Check(x.isEnemyDead, $"{t.Name}: dies");
+                        var diedAt = x.transform.position;   // render run 20: read after the picture, a body mod had already moved the corpse away (to -10000)
                         yield return new WaitForSeconds(1.2f);
                         yield return Shot(x.gameObject, xm != null ? xm : x.transform, MonsterType.Norm(t.Name) + "-dead", t.Name + " (dead)", false);
                         if (Hooks.HunterPresent)
                         {
-                            GrabbableObject body = null; var at = x.transform.position;
-                            yield return Until(() => (body = Object.FindObjectsOfType<GrabbableObject>().FirstOrDefault(g => g.itemProperties.itemName.Contains(t.Name) && Vector3.Distance(g.transform.position, at) < 6f)) != null, 9f);
+                            GrabbableObject body = null; var at = diedAt;
+                            yield return Until(() => (body = Object.FindObjectsOfType<GrabbableObject>().FirstOrDefault(g => g.itemProperties.itemName.Contains(t.Name) && Vector3.Distance(g.transform.position, at) < 8f)) != null, 9f);   // a hovering monster's body falls to the floor
                             Check(body != null, $"{t.Name}: leaves a body", body?.itemProperties.itemName ?? "none");
                             if (body != null && xm != null)
                             {
