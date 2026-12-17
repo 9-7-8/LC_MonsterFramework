@@ -29,10 +29,14 @@ namespace ViroxDrone.Tests
                 Fact("test 18: drones fight only monsters that can die, asked live");
                 bool fleeMon18 = Plugin.FleeFromMonsters.Value; Plugin.FleeFromMonsters.Value = false;   // this one tests the fight picker; fleeing is test 19
                 Check(GoInside(), "test 18: stands inside");
-                var spot = OnNav(Me.transform.position + Me.transform.forward * 5f);
+                // full suite on d21816c: the first run since GoInside changed; "5 m ahead" may sample another floor, so the swarm
+                // never came across the bug. Same-floor walkable spots now, and where they ended up is logged
+                bool placed18 = Beside(Me.transform.position, 5f, out var spot) & Beside(spot, 5f, out var bugAt);
+                Check(placed18, "test 18: two walkable spots on this floor", $"{spot}, {bugAt}");
+                if (!placed18) { Plugin.FleeFromMonsters.Value = fleeMon18; yield break; }
                 ParkInside(FarInside(spot, 35f));
                 yield return new WaitForSeconds(1f);
-                var bug = SpawnGame("Hoarding bug", spot + Vector3.forward * 5f);
+                var bug = SpawnGame("Hoarding bug", bugAt);
                 Check(bug != null, "test 18: a Hoarding bug spawns");
                 if (bug == null) yield break;
                 var type = bug.enemyType; bool canDieWas = type.canDie;
@@ -58,6 +62,8 @@ namespace ViroxDrone.Tests
                 if (ecHit != null) h.Patch(ecHit, prefix: new HarmonyLib.HarmonyMethod(typeof(Runner), nameof(BlockEcHit)));
                 Fact($"test 18: damage blocked on the vanilla hit{(ecHit != null ? " and Extermination Crew's" : "")}");
                 type.canDie = true;
+                var lead = swarm.FirstOrDefault(d => d != null && !d.isEnemyDead);
+                if (lead != null) Fact($"test 18: the bug at {bug.transform.position}, {Vector3.Distance(lead.transform.position, bug.transform.position):0.0} m from a drone (height {lead.transform.position.y - bug.transform.position.y:0.0} m)");
                 float t0 = Time.time;
                 yield return Until(() => swarm.Any(d => d != null && M(d)?.FightTarget == bug), 45f);   // run 7: in the 10 s it was off limits the swarm roamed off; it goes once it comes across the bug again
                 ViroxDroneMechanic.Killable(bug, out why);
@@ -100,7 +106,9 @@ namespace ViroxDrone.Tests
                 bool allRan = false;
                 for (float end = Time.time + 4f; Time.time < end && !allRan;) { allRan = swarm.All(d => d == null || d.isEnemyDead || M(d)?.Fleeing == true); yield return new WaitForSeconds(0.2f); }
                 Check(allRan, "test 19: all three run");
-                yield return new WaitForSeconds(8f);   // final suite: 2.6 m further after 4 s, short of the 3 m bar; give the run 8 s
+                // full suite on d21816c: the 4 s stun wore off while they were still in range and it shot all three; held stunned
+                // until the distance is read
+                for (float end = Time.time + 8f; Time.time < end;) { if (bug != null && !bug.isEnemyDead) bug.SetEnemyStunned(true, 1.5f); yield return new WaitForSeconds(1f); }   // final suite: 2.6 m further after 4 s, short of the 3 m bar; give the run 8 s
                 float d1 = swarm.Where(d => d != null && !d.isEnemyDead).Select(d => Vector3.Distance(d.transform.position, bug.transform.position)).DefaultIfEmpty(0f).Average();
                 // run nav-3: 11.0 -> 14.0 m failed a strict > 3 m bar; 2 m is clearly running away
                 Check(d1 >= d0 + 2f, "test 19: and end further from it", $"{d0:0.0} m -> {d1:0.0} m on average");
