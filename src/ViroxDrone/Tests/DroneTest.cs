@@ -16,7 +16,7 @@ namespace ViroxDrone.Tests
     /// dead and calls the game's own SpawnDeadBody for it. Checks: a drone channels over the body, the body goes, two new
     /// drones; a hit during the channel stops it; no drone channels once 8 are alive. The local player can't be hurt.
     /// Lines "VD PASS/FAIL/FACT"; BepInEx/vd-selftest.txt; pictures BepInEx/vd-N-*.png.</summary>
-    internal static class DroneTest
+    internal static partial class DroneTest
     {
         static bool Has(string a) => Environment.GetCommandLineArgs().Contains(a);
         static int passes, fails, pictures;
@@ -43,7 +43,7 @@ namespace ViroxDrone.Tests
         static readonly AccessTools.FieldRef<ViroxDroneMechanic, int> ChannelPlayer = AccessTools.FieldRefAccess<ViroxDroneMechanic, int>("channelPlayer");
         static readonly AccessTools.FieldRef<ViroxDroneMechanic, float> ChannelEnd = AccessTools.FieldRefAccess<ViroxDroneMechanic, float>("channelEnd");
 
-        class Runner : MonoBehaviour
+        partial class Runner : MonoBehaviour
         {
             bool started;
             static PlayerControllerB Me => StartOfRound.Instance.localPlayerController;
@@ -55,7 +55,7 @@ namespace ViroxDrone.Tests
                 var sor = StartOfRound.Instance;
                 if (started || sor == null || sor.localPlayerController == null || !sor.shipHasLanded || RoundManager.Instance == null || !RoundManager.Instance.dungeonCompletedGenerating) return;
                 started = true;
-                StartCoroutine(Run());
+                StartCoroutine(Main());
             }
 
             IEnumerator Picture(string name)
@@ -121,12 +121,13 @@ namespace ViroxDrone.Tests
                 yield return new WaitForSeconds(0.3f);
             }
 
+            /// <summary>Design test 6: resurrection.</summary>
             IEnumerator Run()
             {
                 var sor = StartOfRound.Instance;
                 Fact($"moon {sor.currentLevel.PlanetName}, {sor.allPlayerScripts.Length} player slots, MaxDrones {Plugin.MaxDrones.Value}, DronesPerBody {Plugin.DronesPerBody.Value}, NoticeDelay {Plugin.NoticeDelay.Value}, ConvertTime {Plugin.ChannelTime.Value}");
                 Check(Drone != null, "the Virox Drone is registered");
-                if (Drone == null || sor.allPlayerScripts.Length < 4) { Fact("can't run"); yield break; }
+                if (Drone == null || sor.allPlayerScripts.Length < 4) { Fact("test 6 can't run"); yield break; }
                 yield return new WaitForSeconds(3f);
                 foreach (var d in Drones()) Api.Damage(d, 1000, Me);   // start from none
                 Check(GoInside(), "stands inside");
@@ -138,7 +139,7 @@ namespace ViroxDrone.Tests
                 Check(body != null && sor.allPlayerScripts[1].deadBody == body, "a body lies in slot 1", body != null ? body.transform.position.ToString() : "none");
                 var drone = Spawn(bodyAt + Vector3.right * 6f);
                 Check(drone != null, "a drone spawns 6 m from the body");
-                if (body == null || drone == null) { Finish(); yield break; }
+                if (body == null || drone == null) yield break;
                 // the framework adds the mechanic a moment after the spawn (run 1 read it too early and got null)
                 ViroxDroneMechanic mech = null;
                 float t0 = Time.time;
@@ -194,7 +195,6 @@ namespace ViroxDrone.Tests
                 yield return Picture("cap");
                 ClearBody(3);
                 foreach (var d in Drones()) Api.Damage(d, 1000, Me);
-                Finish();
             }
 
             static void Finish() => Plugin.Log.LogInfo($"VD RESULT {passes} passed, {fails} failed");
