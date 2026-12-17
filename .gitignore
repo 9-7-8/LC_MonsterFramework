@@ -16,3 +16,4 @@ example/*.zip
 # the source model: her art, and its files carry the folder they were saved from
 model/
 source/
+test-logs/
