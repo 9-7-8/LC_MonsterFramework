@@ -22,6 +22,7 @@ namespace ViroxDrone.Tests
             // ---------------- 18. only monsters that can die (the user 2026-12-17) ----------------
             static EnemyAI blocked;
             static bool BlockHits(EnemyAI __instance) => __instance != blocked;   // test only: a "mod" that makes one monster immortal
+            static bool BlockEcHit([HarmonyLib.HarmonyArgument(0)] EnemyAI victim) => victim != blocked;   // EC's Hit is static: its first argument
 
             IEnumerator KillableTest()
             {
@@ -50,6 +51,11 @@ namespace ViroxDrone.Tests
                 blocked = bug;
                 h.Patch(HarmonyLib.AccessTools.Method(typeof(EnemyAI), nameof(EnemyAI.HitEnemyOnLocalClient)), prefix: new HarmonyLib.HarmonyMethod(typeof(Runner), nameof(BlockHits)));
                 h.Patch(HarmonyLib.AccessTools.Method(typeof(EnemyAI), nameof(EnemyAI.HitEnemy)), prefix: new HarmonyLib.HarmonyMethod(typeof(Runner), nameof(BlockHits)));
+                // run 8: Extermination Crew's own prefix on HitEnemyOnLocalClient still ran (a skipped original doesn't skip other
+                // prefixes) and took the bug's health; the "immortal mod" blocks EC's hit too
+                var ecHit = HarmonyLib.AccessTools.Method(HarmonyLib.AccessTools.TypeByName("ExterminationCrew.Killable"), "Hit");
+                if (ecHit != null) h.Patch(ecHit, prefix: new HarmonyLib.HarmonyMethod(typeof(Runner), nameof(BlockEcHit)));
+                Fact($"test 18: damage blocked on the vanilla hit{(ecHit != null ? " and Extermination Crew's" : "")}");
                 type.canDie = true;
                 float t0 = Time.time;
                 yield return Until(() => swarm.Any(d => d != null && M(d)?.FightTarget == bug), 45f);   // run 7: in the 10 s it was off limits the swarm roamed off; it goes once it comes across the bug again
