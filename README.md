@@ -19,12 +19,14 @@ builds two more drones from what's inside. Lose a few people and the facility fi
 - Follows only someone it can see, and gives up when it can't. Nothing leads it to the crew.
 - Wanders in and out of the facility through its doors.
 - Turns a dead crew member's body into two more drones (up to 8 alive). Hit it, stun it or pick the body up to stop it.
+- Also takes apart bodies other mods leave (Crew Expendable's earlier crews, Extermination Crew's monster bodies, other
+  mods' body items), and brings a dead drone back up, one for one.
 - Other monsters hunt it the way they hunt players.
 - Glows, and lights up what's around it.
 
 ## Settings
 
-Resurrection: `MaxDrones` (8), `DronesPerBody` (2, 0 turns it off), `NoticeRange` (30 m), `NoticeDelay` (2 s),
+Resurrection: `MaxDrones` (8), `DronesPerBody` (2, 0 turns it off), `OtherBodies` (on), `RaiseDrones` (on), `NoticeRange` (30 m), `NoticeDelay` (2 s),
 `ConvertTime` (4 s). Wandering: `LeaveFacility` (on), `DoorChance` (0.35), `OtherMonstersHunt` (on, restart). Looks:
 `HoverHeight`, `GlowStrength`, `GlowLight`, `LightBrightness`. Monster Framework adds health, damage, speed, spawns and
 volume. The host's settings count.

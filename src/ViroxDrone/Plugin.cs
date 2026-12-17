@@ -21,17 +21,20 @@ namespace ViroxDrone
         internal static ConfigEntry<int> MaxDrones, DronesPerBody;
         internal static ConfigEntry<float> NoticeRange, NoticeDelay, ChannelTime, HoverHeight, GlowStrength, LightLumens;
         internal static ConfigEntry<float> DoorChance;
-        internal static ConfigEntry<bool> GlowLight, LeaveFacility, OtherMonstersHunt;
+        internal static ConfigEntry<bool> GlowLight, LeaveFacility, OtherMonstersHunt, OtherBodies, RaiseDrones;
 
         void Awake()
         {
             Log = Logger;
             // [her choice] the numbers below are defaults she may want to change; all are settings (LethalConfig shows them)
             MaxDrones = Config.Bind("Resurrection", "MaxDrones", 8, new ConfigDescription("Drones stop building more drones from bodies once this many drones are alive, counting ones that spawned normally. The host's setting counts.", new AcceptableValueRange<int>(1, 30)));
-            DronesPerBody = Config.Bind("Resurrection", "DronesPerBody", 2, new ConfigDescription("New drones built from one dead crew member's body (fewer if MaxDrones would be passed). 0 = drones ignore bodies.", new AcceptableValueRange<int>(0, 4)));
+            DronesPerBody = Config.Bind("Resurrection", "DronesPerBody", 2, new ConfigDescription("New drones built from one dead crew member's body, or another mod's body (fewer if MaxDrones would be passed). 0 = drones leave those bodies alone (RaiseDrones is separate).", new AcceptableValueRange<int>(0, 4)));
             NoticeRange = Config.Bind("Resurrection", "NoticeRange", 30f, new ConfigDescription("How far away a drone notices a body, in metres.", new AcceptableValueRange<float>(5f, 100f)));
             NoticeDelay = Config.Bind("Resurrection", "NoticeDelay", 2f, new ConfigDescription("Seconds after a death before drones go for the body.", new AcceptableValueRange<float>(0f, 30f)));
             ChannelTime = Config.Bind("Resurrection", "ConvertTime", 4f, new ConfigDescription("Seconds a drone hovers over a body before it becomes two drones. Hitting or stunning the drone, or picking the body up, stops it.", new AcceptableValueRange<float>(0.5f, 20f)));
+            // her asks, 2026-12-17: "any other mod that spawns in bodies", and drones "bringing them back up (one to one)"
+            OtherBodies = Config.Bind("Resurrection", "OtherBodies", true, "Drones also take apart bodies other mods leave: Crew Expendable's earlier crews, Extermination Crew's monster bodies, and any other mod's body, corpse or ragdoll item (DronesPerBody drones each). The host's setting counts.");
+            RaiseDrones = Config.Bind("Resurrection", "RaiseDrones", true, "A drone brings a dead drone back up, one for one, whatever killed it (with Extermination Crew, from the drone's body). The host's setting counts.");
             LeaveFacility = Config.Bind("Wandering", "LeaveFacility", true, "Drones wander in and out of the facility through its doors, like the Masked. Nothing leads them toward the crew. The host's setting counts.");
             DoorChance = Config.Bind("Wandering", "DoorChance", 0.35f, new ConfigDescription("Every one to two and a half minutes of roaming, the chance a drone heads for the nearest door and goes through.", new AcceptableValueRange<float>(0f, 1f)));
             OtherMonstersHunt = Config.Bind("Wandering", "OtherMonstersHunt", true, "Other monsters hunt drones the way they hunt players (they're often killed off this way). Needs a restart; everyone should use the same setting.");

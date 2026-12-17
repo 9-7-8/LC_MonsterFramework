@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using GameNetcodeStuff;
 using MonsterFramework;
+using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.AI;
 using UnityEngine.Rendering.HighDefinition;
@@ -10,31 +11,45 @@ namespace ViroxDrone
 {
     /// <summary>The Virox Drone's own mechanic. Her lore: the first, failed version of the Company's workers, slow and dumb,
     /// dumped on these moons; tragic more than scary, dangerous only in numbers.
-    /// - Resurrection: a drone that finds a dead crew member's body hovers over it for a few seconds (the body twitches), then
-    ///   the body is gone and new drones stand where it lay (DronesPerBody, capped by MaxDrones). Hitting or stunning the
-    ///   drone, or picking the body up, stops it. The owner decides; the host checks and spawns; everyone sees it.
+    /// - Resurrection: a drone that finds a body hovers over it for a few seconds (a crew member's body twitches), then the
+    ///   body is gone and new drones stand where it lay. Hitting or stunning the drone, or picking the body up, stops it. The
+    ///   owner decides; the host checks and spawns; everyone sees it. Bodies it takes (her asks, 2026-12-17):
+    ///   - a dead crew member's body: DronesPerBody new drones;
+    ///   - any body another mod leaves (OtherBodies): Crew Expendable's earlier crews, Extermination Crew's monster bodies,
+    ///     a game ragdoll item that isn't a current player's, and any item whose class is named a body, corpse or ragdoll:
+    ///     DronesPerBody too;
+    ///   - a dead Virox Drone (RaiseDrones), killed by anything: it comes back up, one for one. With Extermination Crew the
+    ///     corpse is swapped for EC's body after a moment, so then the drone raises that body instead (also one for one),
+    ///     never both.
+    ///   All are capped by MaxDrones. Only bodies every computer knows are taken: a player's (by slot) or a networked object
+    ///   (by its id); a ragdoll that exists on one computer only is left alone.
     /// - Wandering: like the Masked it goes in and out of the facility through its doors, but nothing leads it to the crew:
     ///   it only follows someone it sees, slowly, and gives up once they're out of sight (LoseSightAfter in the spec).
     /// - Looks: it hovers, its glow breathes, brightens while it works on a body and flashes when it's done; a small light.
     /// - New drones don't sting for their first two seconds.
-    /// Messages (MonsterAI.SendToAll / SendToServer): codes below, the value is the dead player's index or a door's id.</summary>
+    /// Messages (MonsterAI.SendToAll / SendToServer): codes below; the value is a body's code (a player's slot, or NetBase +
+    /// a NetworkObjectId) or a door's id.</summary>
     public class ViroxDroneMechanic : MonsterMechanic
     {
         const int ChannelStart = 1, ChannelStop = 2, ConvertAsk = 3, Consume = 4, WentThroughDoor = 5;
         const int FleeState = 2;   // the framework's Flee state: never fight it
+        /// <summary>Body codes from here up are networked objects (NetBase + NetworkObjectId); below it, player slots.</summary>
+        internal const int NetBase = 1000;
 
         // every computer
         static readonly List<MonsterAI> drones = new List<MonsterAI>();
-        // the owner's (usually the host's): bodies seen, and which drone has claimed which body
-        static readonly Dictionary<DeadBodyInfo, float> firstSeen = new Dictionary<DeadBodyInfo, float>();
-        static readonly Dictionary<DeadBodyInfo, MonsterAI> claimed = new Dictionary<DeadBodyInfo, MonsterAI>();
+        // the owner's (usually the host's): bodies seen, and which drone has claimed which body, by body code
+        static readonly Dictionary<int, float> firstSeen = new Dictionary<int, float>();
+        static readonly Dictionary<int, MonsterAI> claimed = new Dictionary<int, MonsterAI>();
+        static readonly List<int> found = new List<int>();
+        static float foundAt = -10f;
 
         float bornAt;
         // owner
-        DeadBodyInfo goal; int goalPlayer = -1; float channelEnd = -1f, rechannelAt;
-        readonly HashSet<DeadBodyInfo> unreachable = new HashSet<DeadBodyInfo>();
+        int goalCode = -1; float channelEnd = -1f, rechannelAt;
+        readonly HashSet<int> unreachable = new HashSet<int>();
         EntranceTeleport door; float nextDoorThought;
-        // every computer: looks
+        // every computer: looks (channelPlayer is the code of the body being worked on, -1 for none)
         int channelPlayer = -1; float channelStarted, nextTwitch, flashAt = -10f, phase;
         Transform model; Vector3 modelRest;
         readonly List<(Renderer r, int i, Color baseGlow)> glowing = new List<(Renderer, int, Color)>();
@@ -66,26 +81,26 @@ namespace ViroxDrone
             if (Monster.currentBehaviourStateIndex == FleeState) { if (channelEnd > 0f) StopChannel(); return false; }
             if (channelEnd > 0f)
             {
-                if (!Usable(goal)) { StopChannel(); Release(); return false; }
-                Monster.SetDestinationToPosition(BodyPos(goal));
-                if (Time.time >= channelEnd) { channelEnd = -1f; Monster.SendToServer(ConvertAsk, goalPlayer); }
+                if (!Usable(goalCode)) { StopChannel(); Release(); return false; }
+                Monster.SetDestinationToPosition(BodyPos(goalCode));
+                if (Time.time >= channelEnd) { channelEnd = -1f; Monster.SendToServer(ConvertAsk, goalCode); }
                 return true;
             }
-            if (goal != null)
+            if (goalCode >= 0)
             {
-                if (!Usable(goal) || Alive() >= Plugin.MaxDrones.Value) { Release(); return false; }
-                var at = BodyPos(goal);
+                if (!Usable(goalCode) || Alive() >= Plugin.MaxDrones.Value) { Release(); return false; }
+                var at = BodyPos(goalCode);
                 if (Vector3.Distance(Monster.transform.position, at) < 1.8f) { if (Time.time >= rechannelAt) StartChannel(); return true; }
-                if (!Monster.SetDestinationToPosition(at, checkForPath: true)) { unreachable.Add(goal); Release(); return false; }
+                if (!Monster.SetDestinationToPosition(at, checkForPath: true)) { unreachable.Add(goalCode); Release(); return false; }
                 Monster.movingTowardsTargetPlayer = false;   // the body comes before any player it was following
                 return true;
             }
-            if (Plugin.DronesPerBody.Value > 0 && Time.time - bornAt > 3f && Alive() < Plugin.MaxDrones.Value)
+            if (Time.time - bornAt > 3f && Alive() < Plugin.MaxDrones.Value)
             {
-                var body = FindBody(out int index);
-                if (body != null)
+                int code = FindBody();
+                if (code >= 0)
                 {
-                    goal = body; goalPlayer = index; claimed[body] = Monster;
+                    goalCode = code; claimed[code] = Monster;
                     door = null;
                     if (Monster.currentSearch != null && Monster.currentSearch.inProgress) Monster.StopSearch(Monster.currentSearch, true);
                     return true;
@@ -94,33 +109,116 @@ namespace ViroxDrone
             return Wander();
         }
 
-        DeadBodyInfo FindBody(out int index)
+        int FindBody()
         {
-            index = -1;
-            foreach (var k in firstSeen.Keys.Where(k => k == null).ToList()) firstSeen.Remove(k);
-            foreach (var k in claimed.Keys.Where(k => k == null).ToList()) claimed.Remove(k);
-            DeadBodyInfo best = null; float bestD = Plugin.NoticeRange.Value;
-            var players = Players;
-            for (int i = 0; i < players.Length; i++)
+            foreach (var k in claimed.Where(kv => kv.Value == null || kv.Value.isEnemyDead).Select(kv => kv.Key).ToList()) claimed.Remove(k);
+            int best = -1; float bestD = Plugin.NoticeRange.Value;
+            foreach (int code in Found())
             {
-                var p = players[i];
-                if (p == null || !p.isPlayerDead) continue;
-                var b = p.deadBody;
-                if (!Usable(b) || unreachable.Contains(b)) continue;
-                if (claimed.TryGetValue(b, out var c) && c != null && c != Monster && !c.isEnemyDead) continue;
-                if (!firstSeen.TryGetValue(b, out float seen)) { firstSeen[b] = Time.time; continue; }
-                if (Time.time - seen < Plugin.NoticeDelay.Value) continue;
-                var at = BodyPos(b);
+                if (unreachable.Contains(code) || Yield(code) <= 0 || !Usable(code)) continue;
+                if (claimed.TryGetValue(code, out var c) && c != null && c != Monster && !c.isEnemyDead) continue;
+                if (!firstSeen.TryGetValue(code, out float seen)) { firstSeen[code] = Time.time; continue; }
+                if (Time.time - seen < Plugin.NoticeDelay.Value + (Net(code) is MonsterAI && Bodies.EcLoaded ? Bodies.EcBodyDelay + 1f : 0f)) continue;
+                var at = BodyPos(code);
                 if ((at.y > -80f) != Monster.isOutside) continue;   // the game's own test for outside
                 float d = Vector3.Distance(Monster.transform.position, at);
-                if (d < bestD) { best = b; bestD = d; index = i; }
+                if (d < bestD) { best = code; bestD = d; }
             }
             return best;
         }
 
+        /// <summary>Owner: the codes of every body lying around, looked up at most once a second (shared by all drones).</summary>
+        static List<int> Found()
+        {
+            if (Time.time - foundAt < 1f) return found;
+            foundAt = Time.time;
+            found.Clear();
+            var players = Players;
+            for (int i = 0; i < players.Length && i < NetBase; i++)
+                if (players[i] != null && players[i].isPlayerDead && players[i].deadBody != null) found.Add(i);
+            if (Plugin.OtherBodies.Value || Plugin.RaiseDrones.Value)
+                foreach (var g in Object.FindObjectsOfType<GrabbableObject>())
+                    if (g != null && g.NetworkObject != null && g.NetworkObject.IsSpawned && Kind(g) != BodyKind.None) found.Add(NetBase + (int)g.NetworkObjectId);
+            // a dead drone's own corpse (with Extermination Crew, only once EC has had its chance to swap it for a body: FindBody waits)
+            if (Plugin.RaiseDrones.Value)
+                foreach (var d in Object.FindObjectsOfType<MonsterAI>())
+                    if (d != null && d.isEnemyDead && Bodies.IsDrone(d) && d.NetworkObject != null && d.NetworkObject.IsSpawned) found.Add(NetBase + (int)d.NetworkObjectId);
+            foreach (var k in firstSeen.Keys.Where(k => !found.Contains(k)).ToList()) firstSeen.Remove(k);
+            return found;
+        }
+
+        enum BodyKind { None, Other, Drone }
+
+        /// <summary>What a body item is to a drone: another mod's body, a drone's own body (Extermination Crew's), or nothing.</summary>
+        static BodyKind Kind(GrabbableObject g)
+        {
+            if (g is RagdollGrabbableObject r)
+            {
+                // a player's own body is taken by slot; this is for ragdoll items other mods make
+                if (r.ragdoll == null || Players.Any(p => p != null && p.deadBody == r.ragdoll)) return BodyKind.None;
+                return Plugin.OtherBodies.Value ? BodyKind.Other : BodyKind.None;
+            }
+            if (Bodies.IsEcBodyOfDrone(g)) return Plugin.RaiseDrones.Value ? BodyKind.Drone : BodyKind.None;
+            return Plugin.OtherBodies.Value && Bodies.LooksLikeBody(g) ? BodyKind.Other : BodyKind.None;
+        }
+
+        /// <summary>How many drones a body becomes (before the MaxDrones cap): 0 = it's not taken.</summary>
+        static int Yield(int code)
+        {
+            if (code < NetBase) return Plugin.DronesPerBody.Value;
+            var o = Net(code);
+            if (o is MonsterAI) return Plugin.RaiseDrones.Value ? 1 : 0;
+            if (o is GrabbableObject g) { var k = Kind(g); return k == BodyKind.Drone ? 1 : k == BodyKind.Other ? Plugin.DronesPerBody.Value : 0; }
+            return 0;
+        }
+
+        /// <summary>The networked object behind a code, on this computer: a body item or a dead drone.</summary>
+        static Component Net(int code)
+        {
+            var sm = NetworkManager.Singleton?.SpawnManager;
+            if (code < NetBase || sm == null || !sm.SpawnedObjects.TryGetValue((ulong)(code - NetBase), out var no) || no == null) return null;
+            var m = no.GetComponent<MonsterAI>();
+            if (m != null) return m;
+            return no.GetComponent<GrabbableObject>();
+        }
+
+        static DeadBodyInfo PlayerBody(int code)
+        {
+            var players = Players;
+            return code >= 0 && code < NetBase && code < players.Length && players[code] != null ? players[code].deadBody : null;
+        }
+
         /// <summary>A body that's still lying there: not taken apart, not in the ship, not carried by a player or a monster.</summary>
+        static bool Usable(int code)
+        {
+            if (code < 0) return false;
+            if (code < NetBase) { var b = PlayerBody(code); return b != null && Players[code].isPlayerDead && Usable(b); }
+            switch (Net(code))
+            {
+                case MonsterAI d: return d.isEnemyDead && d.transform.position.y > -5000f && d.gameObject.activeInHierarchy;   // EC moves a swapped corpse far below
+                case RagdollGrabbableObject r: return Free(r) && Usable(r.ragdoll);
+                case GrabbableObject g: return Free(g);
+                default: return false;
+            }
+        }
+
+        static bool Free(GrabbableObject g) => g != null && g.gameObject.activeInHierarchy && !g.deactivated && !g.isHeld && !g.isHeldByEnemy
+            && !g.isPocketed && !g.isInShipRoom && !g.isInElevator && g.playerHeldBy == null;
+
         static bool Usable(DeadBodyInfo b) => b != null && !b.deactivated && b.gameObject.activeInHierarchy && !b.isInShip
             && b.attachedTo == null && (b.grabBodyObject == null || !b.grabBodyObject.isHeld);
+
+        static Vector3 BodyPos(int code)
+        {
+            if (code < NetBase) { var b = PlayerBody(code); return b != null ? BodyPos(b) : Vector3.zero; }
+            switch (Net(code))
+            {
+                case MonsterAI d: return d.transform.position;
+                case RagdollGrabbableObject r when r.ragdoll != null: return BodyPos(r.ragdoll);
+                case GrabbableObject g: return Bodies.Middle(g);
+                default: return Vector3.zero;
+            }
+        }
 
         static Vector3 BodyPos(DeadBodyInfo b)
         {
@@ -130,6 +228,17 @@ namespace ViroxDrone
             return n > 0 ? sum / n : b.transform.position;
         }
 
+        static string NameOf(int code)
+        {
+            if (code < NetBase) return code < Players.Length ? Players[code].playerUsername + "'s body" : "a body";
+            switch (Net(code))
+            {
+                case MonsterAI _: return "a dead Virox Drone";
+                case GrabbableObject g: return (g.itemProperties != null ? g.itemProperties.itemName : g.GetType().Name) + $" ({g.GetType().Name})";
+                default: return "a body";
+            }
+        }
+
         /// <summary>Seconds a drone waits before it goes back to a body after a hit or stun broke its channel.</summary>
         const float Interrupted = 3f;
 
@@ -137,7 +246,7 @@ namespace ViroxDrone
         {
             channelEnd = Time.time + Plugin.ChannelTime.Value;
             Monster.SpeedBoost = 0f;
-            Monster.SendToAll(ChannelStart, goalPlayer);
+            Monster.SendToAll(ChannelStart, goalCode);
             Monster.PlaySound("resurrect");
         }
 
@@ -146,13 +255,13 @@ namespace ViroxDrone
             channelEnd = -1f;
             rechannelAt = Time.time + Interrupted;   // without this pause it starts again on its next decision (0.2 s later)
             Monster.SpeedBoost = 1f;
-            Monster.SendToAll(ChannelStop, goalPlayer);
+            Monster.SendToAll(ChannelStop, goalCode);
         }
 
         void Release()
         {
-            if (goal != null && claimed.TryGetValue(goal, out var c) && c == Monster) claimed.Remove(goal);
-            goal = null; goalPlayer = -1; Monster.SpeedBoost = 1f;
+            if (goalCode >= 0 && claimed.TryGetValue(goalCode, out var c) && c == Monster) claimed.Remove(goalCode);
+            goalCode = -1; Monster.SpeedBoost = 1f;
             if (Monster.currentBehaviourStateIndex == 0 && (Monster.currentSearch == null || !Monster.currentSearch.inProgress)) Monster.StartSearch(Monster.transform.position);
         }
 
@@ -234,30 +343,33 @@ namespace ViroxDrone
         }
 
         /// <summary>The host: checks the body is still there and there's room, then everyone takes the body away and the
-        /// host spawns the new drones where it lay.</summary>
-        void Convert(int player)
+        /// host spawns the new drones where it lay. A networked body (another mod's, or a dead drone) is despawned by the host,
+        /// which takes it away for everyone.</summary>
+        void Convert(int body)
         {
-            var players = Players;
-            var body = player >= 0 && player < players.Length ? players[player].deadBody : null;
-            int room = Mathf.Min(Plugin.DronesPerBody.Value, Plugin.MaxDrones.Value - Alive());
-            if (Monster.isEnemyDead || !Usable(body) || room <= 0) { Monster.SendToAll(ChannelStop, player); Release(); return; }
+            int room = Mathf.Min(Yield(body), Plugin.MaxDrones.Value - Alive());
+            if (Monster.isEnemyDead || !Usable(body) || room <= 0) { Monster.SendToAll(ChannelStop, body); Release(); return; }
             var at = BodyPos(body);
-            Monster.SendToAll(Consume, player);   // here too, at once
-            // the carry object goes with the body: DeactivateBody (in ConsumeHere) handles it, as in the game's Masked conversion
+            string name = NameOf(body);
+            var thing = Net(body);
+            Monster.SendToAll(Consume, body);   // here too, at once
+            // a player's body: DeactivateBody (in ConsumeHere) takes it and its carry object, as in the game's Masked conversion
+            if (thing is MonsterAI corpse) RoundManager.Instance.DespawnEnemyOnServer(corpse.NetworkObject);
+            else if (thing is GrabbableObject g && g.NetworkObject != null && g.NetworkObject.IsSpawned) g.NetworkObject.Despawn(true);
             for (int i = 0; i < room; i++)
             {
-                var offset = Quaternion.Euler(0f, 360f * i / room + Random.Range(0f, 40f), 0f) * Vector3.forward * 1.2f;
+                var offset = Quaternion.Euler(0f, 360f * i / room + Random.Range(0f, 40f), 0f) * Vector3.forward * (room > 1 ? 1.2f : 0f);
                 if (!NavMesh.SamplePosition(at + offset, out var hit, 3f, NavMesh.AllAreas) && !NavMesh.SamplePosition(at, out hit, 5f, NavMesh.AllAreas)) continue;
                 RoundManager.Instance.SpawnEnemyGameObject(hit.position, Random.Range(0f, 360f), -1, Monster.enemyType);
             }
-            Plugin.Log.LogInfo($"A Virox Drone took {players[player].playerUsername}'s body apart: {room} new drones ({Alive() + room} alive, at most {Plugin.MaxDrones.Value})");
+            Plugin.Log.LogInfo($"A Virox Drone took {name} apart: {room} new drone{(room == 1 ? "" : "s")} ({Alive() + room} alive, at most {Plugin.MaxDrones.Value})");
         }
 
-        void ConsumeHere(int player)
+        void ConsumeHere(int body)
         {
-            var players = Players;
-            var body = player >= 0 && player < players.Length ? players[player].deadBody : null;
-            if (body != null && !body.deactivated) body.DeactivateBody(false);
+            var b = PlayerBody(body);
+            if (b == null && Net(body) is RagdollGrabbableObject r) b = r.ragdoll;
+            if (b != null && !b.deactivated) b.DeactivateBody(false);
             channelPlayer = -1;
             flashAt = Time.time;
             Monster.PlaySound("burst");   // empty slot until she picks one (plays here only: every computer runs this)
@@ -293,7 +405,7 @@ namespace ViroxDrone
             if (Time.time < nextTwitch) return;
             nextTwitch = Time.time + Random.Range(0.12f, 0.35f) * (1f - 0.5f * k);
             var players = Players;
-            var body = channelPlayer < players.Length ? players[channelPlayer].deadBody : null;
+            var body = PlayerBody(channelPlayer);   // only a crew member's ragdoll twitches; other bodies just get the glow
             if (body == null || body.bodyParts == null || body.bodyParts.Length == 0) return;
             var rb = body.bodyParts[Random.Range(0, body.bodyParts.Length)];
             if (rb != null && !rb.isKinematic) rb.AddForce(Random.insideUnitSphere * (1.5f + 2f * k) + Vector3.up * (1f + 3f * k), ForceMode.Impulse);
@@ -307,7 +419,7 @@ namespace ViroxDrone
             channelPlayer = -1;
             SetGlow(0.15f);   // the glow nearly goes out
             if (light != null) light.enabled = false;
-            if (Monster.IsOwner) { channelEnd = -1f; if (goal != null && claimed.TryGetValue(goal, out var c) && c == Monster) claimed.Remove(goal); goal = null; }
+            if (Monster.IsOwner) { channelEnd = -1f; if (goalCode >= 0 && claimed.TryGetValue(goalCode, out var c) && c == Monster) claimed.Remove(goalCode); goalCode = -1; }
         }
 
         // ---------------- glow ----------------
