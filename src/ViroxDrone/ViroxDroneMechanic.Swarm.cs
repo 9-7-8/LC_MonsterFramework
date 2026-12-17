@@ -3,6 +3,7 @@ using System.Linq;
 using GameNetcodeStuff;
 using MonsterFramework;
 using UnityEngine;
+using UnityEngine.AI;
 
 namespace ViroxDrone
 {
@@ -26,7 +27,7 @@ namespace ViroxDrone
         const int ChaseState = 1;
         EnemyAI fightTarget; float nextSting, nextHuntLook, nextCall;
         Vector3 rallyTo; float rallyUntil;
-        bool fleeing; Vector3 fleeTo; float nextFleePick;
+        bool fleeing; Vector3 fleeTo, fleeFrom; float nextFleePick, fleeUntil;
         bool forceDoor, hunting;
         MonsterAI following;
         float nextChirp;
@@ -139,6 +140,9 @@ namespace ViroxDrone
                 if (Time.time >= nextCall) { nextCall = Time.time + 1f; CallIn(p.transform.position, null); }
                 return true;   // the framework's chase moves it
             }
+            // run 4: once it lost sight of the player it stopped running and roamed straight back (6.8 m -> 4.5 m); it keeps
+            // running a few seconds after
+            if (fleeing && Time.time < fleeUntil && Plugin.FleeFromPlayers.Value) { FleeStep(); return true; }
             fleeing = false; hunting = false;
             if (Time.time < rallyUntil && !BusyWithBody)   // a rally call doesn't pull a drone off a body
             {
@@ -150,19 +154,46 @@ namespace ViroxDrone
 
         void Flee(Vector3 from)
         {
-            if (!fleeing) Monster.PlaySound("flee");   // high and wavering: scared
-            fleeing = true;
+            if (!fleeing) { Monster.PlaySound("flee"); nextFleePick = 0f; }   // high and wavering: scared
+            fleeing = true; fleeFrom = from; fleeUntil = Time.time + 5f;
             if (channelEnd > 0f) StopChannel();
             if (goalCode >= 0) Release();
-            if (Time.time >= nextFleePick || Vector3.Distance(Monster.transform.position, fleeTo) < 2f)
+            FleeStep();
+        }
+
+        /// <summary>Owner: toward a node away from the player. Run 4: the farthest node from the player can lie on a path that
+        /// runs past them; now it's a node ahead of it, away from the player, that it has a path to, and further from them
+        /// than it is.</summary>
+        void FleeStep()
+        {
+            var me = Monster.transform.position;
+            if (Time.time >= nextFleePick || Vector3.Distance(me, fleeTo) < 2f)
             {
-                nextFleePick = Time.time + 3f;
-                var node = Monster.ChooseFarthestNodeFromPosition(from);
-                var away = Monster.transform.position - from; away.y = 0f;
-                fleeTo = node != null ? node.position : Monster.transform.position + (away.sqrMagnitude > 0.01f ? away.normalized : Vector3.forward) * 8f;
+                nextFleePick = Time.time + 2f;
+                var away = me - fleeFrom; away.y = 0f;
+                var dir = away.sqrMagnitude > 0.01f ? away.normalized : Monster.transform.forward;
+                float mine = Vector3.Distance(me, fleeFrom);
+                var picks = (Monster.allAINodes ?? new GameObject[0]).Where(n => n != null).Select(n => n.transform.position)
+                    .Where(p => Vector3.Distance(p, fleeFrom) > mine + 4f && Vector3.Dot((p - me).normalized, dir) > 0.2f)
+                    .OrderByDescending(p => Vector3.Distance(p, fleeFrom) - 0.5f * Vector3.Distance(p, me)).Take(4).ToList();
+                var path = new NavMeshPath();
+                fleeTo = picks.FirstOrDefault(p => Monster.agent != null && Monster.agent.CalculatePath(p, path) && path.status == NavMeshPathStatus.PathComplete
+                                                   && PathStaysAway(path, mine));
+                if (fleeTo == Vector3.zero)
+                {
+                    var node = Monster.ChooseFarthestNodeFromPosition(fleeFrom);
+                    fleeTo = node != null ? node.position : me + dir * 8f;
+                }
             }
             Monster.movingTowardsTargetPlayer = false;
             Monster.SetDestinationToPosition(fleeTo);
+        }
+
+        /// <summary>The path never brings it closer to the player than 2 m less than it is now.</summary>
+        bool PathStaysAway(NavMeshPath path, float mine)
+        {
+            foreach (var c in path.corners) if (Vector3.Distance(c, fleeFrom) < mine - 2f) return false;
+            return true;
         }
 
         // ---------------- fights ----------------
