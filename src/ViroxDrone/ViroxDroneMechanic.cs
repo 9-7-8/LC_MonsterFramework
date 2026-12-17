@@ -29,7 +29,7 @@ namespace ViroxDrone
     /// - New drones don't sting for their first two seconds.
     /// Messages (MonsterAI.SendToAll / SendToServer): codes below; the value is a body's code (a player's slot, or NetBase +
     /// a NetworkObjectId) or a door's id.</summary>
-    public class ViroxDroneMechanic : MonsterMechanic
+    public partial class ViroxDroneMechanic : MonsterMechanic
     {
         const int ChannelStart = 1, ChannelStop = 2, ConvertAsk = 3, Consume = 4, WentThroughDoor = 5;
         const int FleeState = 2;   // the framework's Flee state: never fight it
@@ -72,13 +72,14 @@ namespace ViroxDrone
             if (Monster.IsServer) Monster.PlaySound("spawn");   // empty slot until she picks one
         }
 
-        public override bool OnHitPlayer(PlayerControllerB player, ref int damage) => Time.time - bornAt > 2f;
+        public override bool OnHitPlayer(PlayerControllerB player, ref int damage) => Time.time - bornAt > 2f && !fleeing;   // a drone running away doesn't sting
 
         // ---------------- the owner's decisions (five times a second) ----------------
         public override bool OnOwnerInterval()
         {
             if (Monster.isEnemyDead) return false;
             if (Monster.currentBehaviourStateIndex == FleeState) { if (channelEnd > 0f) StopChannel(); return false; }
+            if (SwarmFirst()) return true;   // running from a player, a fight, a rally call (ViroxDroneMechanic.Swarm.cs)
             if (channelEnd > 0f)
             {
                 if (!Usable(goalCode)) { StopChannel(); Release(); return false; }
@@ -106,6 +107,7 @@ namespace ViroxDrone
                     return true;
                 }
             }
+            if (SwarmAfter()) return true;   // a leader picks a fight; a follower follows
             return Wander();
         }
 
@@ -294,9 +296,10 @@ namespace ViroxDrone
             if (!Plugin.LeaveFacility.Value || Monster.currentBehaviourStateIndex != 0) { door = null; return false; }
             if (door == null)
             {
-                if (Time.time < nextDoorThought) return false;
+                if (Time.time < nextDoorThought && !forceDoor) return false;
                 nextDoorThought = Time.time + Random.Range(60f, 150f);
-                if (Random.value > Plugin.DoorChance.Value) return false;
+                if (!forceDoor && Random.value > Plugin.DoorChance.Value) return false;
+                forceDoor = false;   // following its leader through a door
                 door = Object.FindObjectsOfType<EntranceTeleport>()
                     .Where(d => d != null && d.isEntranceToBuilding == Monster.isOutside && d.entrancePoint != null)
                     .OrderBy(d => Vector3.Distance(d.entrancePoint.position, Monster.transform.position)).FirstOrDefault();
@@ -435,6 +438,7 @@ namespace ViroxDrone
             channelPlayer = -1;
             SetGlow(0.15f);   // the glow nearly goes out
             if (light != null) light.enabled = false;
+            fightTarget = null; fleeing = false;
             if (Monster.IsOwner) { channelEnd = -1f; if (goalCode >= 0 && claimed.TryGetValue(goalCode, out var c) && c == Monster) claimed.Remove(goalCode); goalCode = -1; }
         }
 

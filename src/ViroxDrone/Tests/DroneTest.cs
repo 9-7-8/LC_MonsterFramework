@@ -31,7 +31,12 @@ namespace ViroxDrone.Tests
             Fact("test = on");
         }
 
-        static bool NotMe(PlayerControllerB __instance) => __instance != StartOfRound.Instance?.localPlayerController;
+        static bool NotMe(PlayerControllerB __instance)
+        {
+            bool me = __instance == StartOfRound.Instance?.localPlayerController;
+            if (me) hitsOnMe++;   // counted for the swarm tests (14, 16); the player still isn't hurt
+            return !me;
+        }
         static void Fact(string s) => Plugin.Log.LogInfo("VD FACT " + s);
         static void Check(bool ok, string name, string detail = "")
         {

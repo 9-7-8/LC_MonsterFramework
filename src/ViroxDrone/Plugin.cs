@@ -22,7 +22,9 @@ namespace ViroxDrone
         internal static ConfigEntry<float> NoticeRange, NoticeDelay, ChannelTime, HoverHeight, GlowStrength, LightLumens;
         internal static ConfigEntry<float> DoorChance;
         internal static ConfigEntry<bool> GlowLight, LeaveFacility, OtherMonstersHunt, OtherBodies, RaiseDrones, Corpses;
-        internal static ConfigEntry<float> DronesPerDanger;
+        internal static ConfigEntry<float> DronesPerDanger, SwarmRange, SwarmSight, FightBase, FightPerDanger, FightCallRange;
+        internal static ConfigEntry<int> SwarmToHuntPlayers, MonsterSting;
+        internal static ConfigEntry<bool> FollowOthers, FleeFromPlayers, HuntMonsters;
 
         void Awake()
         {
@@ -39,6 +41,17 @@ namespace ViroxDrone
             // her rule, 2026-12-17: "ANY corpse ... proportional to the power level of the monster: a snare flea is one, a nut cracker is three"
             Corpses = Config.Bind("Resurrection", "Corpses", true, "Drones also take apart dead monsters, or a sellable-bodies mod's body of one (Extermination Crew, Sell Bodies): more drones from a more dangerous monster (DronesPerDanger). The host's setting counts.");
             DronesPerDanger = Config.Bind("Resurrection", "DronesPerDanger", 0.5f, new ConfigDescription("Drones from a dead monster: 1 for a snare flea, plus this many for each point of Extermination Crew's danger score above the snare flea's (0.5: a Nutcracker gives 3, a Forest Keeper 4). Without Extermination Crew, the monster's power level, rounded. Always at least 1; capped by MaxDrones.", new AcceptableValueRange<float>(0f, 3f)));
+            // the swarm, her design 2026-12-17 (ViroxDroneMechanic.Swarm.cs); [her choice] all defaults, for her to tweak
+            FollowOthers = Config.Bind("Swarm", "FollowOthers", true, "A drone that sees older drones follows the oldest it sees; the oldest leads the swarm.");
+            SwarmSight = Config.Bind("Swarm", "SwarmSight", 20f, new ConfigDescription("How far a drone sees other drones, and the monsters it may pick a fight with, in metres.", new AcceptableValueRange<float>(5f, 60f)));
+            SwarmRange = Config.Bind("Swarm", "SwarmRange", 15f, new ConfigDescription("Drones this close together count as one swarm when deciding whether to run from a player.", new AcceptableValueRange<float>(3f, 60f)));
+            FleeFromPlayers = Config.Bind("Swarm", "FleeFromPlayers", true, "Drones run from a player (and don't sting) until the swarm is big enough (SwarmToHuntPlayers).");
+            SwarmToHuntPlayers = Config.Bind("Swarm", "SwarmToHuntPlayers", 5, new ConfigDescription("Drones it takes, within SwarmRange, before they chase players instead of running.", new AcceptableValueRange<int>(1, 30)));
+            HuntMonsters = Config.Bind("Swarm", "HuntMonsters", true, "A swarm big enough to win attacks other monsters it sees; their corpses become more drones. The host's setting counts.");
+            FightBase = Config.Bind("Swarm", "FightBase", 1f, new ConfigDescription("Drones needed to attack a monster: this, plus FightPerDanger for each drone its corpse would make (a snare flea 1, a Nutcracker 3). Defaults: a snare flea 3, a Hoarding bug 5, a Nutcracker 7.", new AcceptableValueRange<float>(0f, 30f)));
+            FightPerDanger = Config.Bind("Swarm", "FightPerDanger", 2f, new ConfigDescription("See FightBase.", new AcceptableValueRange<float>(0f, 10f)));
+            FightCallRange = Config.Bind("Swarm", "FightCallRange", 30f, new ConfigDescription("A fight, or a swarm hunting a player, draws in every drone this close, in metres.", new AcceptableValueRange<float>(5f, 100f)));
+            MonsterSting = Config.Bind("Swarm", "MonsterSting", 1, new ConfigDescription("Damage a drone's sting does to a monster (a shovel hit is 1).", new AcceptableValueRange<int>(1, 10)));
             LeaveFacility = Config.Bind("Wandering", "LeaveFacility", true, "Drones wander in and out of the facility through its doors, like the Masked. Nothing leads them toward the crew. The host's setting counts.");
             DoorChance = Config.Bind("Wandering", "DoorChance", 0.35f, new ConfigDescription("Every one to two and a half minutes of roaming, the chance a drone heads for the nearest door and goes through.", new AcceptableValueRange<float>(0f, 1f)));
             OtherMonstersHunt = Config.Bind("Wandering", "OtherMonstersHunt", true, "Other monsters hunt drones the way they hunt players (they're often killed off this way). Needs a restart; everyone should use the same setting.");

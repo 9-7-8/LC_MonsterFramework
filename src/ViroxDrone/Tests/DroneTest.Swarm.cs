@@ -1,0 +1,199 @@
+using System.Collections;
+using System.Linq;
+using MonsterFramework;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace ViroxDrone.Tests
+{
+    /// <summary>Design tests 13-16, the swarm (her design 2026-12-17), solo with --vd-test: 13 the drones gather behind the
+    /// oldest; 14 a lone drone runs from the player and doesn't sting; 15 a swarm big enough kills a Hoarding bug, the fight
+    /// draws in a drone further off, and a small swarm leaves a Nutcracker alone; 16 a big swarm hunts the player. (A snare
+    /// flea waits on the ceiling, out of a drone's reach, so 15 uses a Hoarding bug, the next weakest on the ground.)</summary>
+    internal static partial class DroneTest
+    {
+        static int hitsOnMe;
+
+        partial class Runner
+        {
+            static ViroxDroneMechanic M(MonsterAI d) => d != null ? d.Mechanic as ViroxDroneMechanic : null;
+
+            /// <summary>Spawns drones around a spot, one every 0.4 s (so their ages differ), and waits for their mechanics.</summary>
+            IEnumerator SpawnSwarm(Vector3 at, int n, float radius, System.Collections.Generic.List<MonsterAI> into)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    var d = Spawn(at + Quaternion.Euler(0f, i * 360f / Mathf.Max(1, n), 0f) * Vector3.forward * radius);
+                    if (d != null) into.Add(d);
+                    yield return new WaitForSeconds(0.4f);
+                }
+                yield return Until(() => into.All(d => d == null || M(d) != null), 5f);
+            }
+
+            static EnemyAI SpawnGame(string name, Vector3 at)
+            {
+                var type = Resources.FindObjectsOfTypeAll<EnemyType>().FirstOrDefault(e => e.enemyName == name && e.enemyPrefab != null);
+                if (type == null) return null;
+                var r = RoundManager.Instance.SpawnEnemyGameObject(OnNav(at), 0f, -1, type);
+                return r.TryGet(out var no) ? no.GetComponent<EnemyAI>() : null;
+            }
+
+            IEnumerator SwarmTests()
+            {
+                bool flee = Plugin.FleeFromPlayers.Value, hunt = Plugin.HuntMonsters.Value, follow = Plugin.FollowOthers.Value;
+                Plugin.FleeFromPlayers.Value = true; Plugin.HuntMonsters.Value = true; Plugin.FollowOthers.Value = true;
+                if (Wants(13)) yield return ClusterTest();
+                if (Wants(14)) yield return LoneFleeTest();
+                if (Wants(15)) yield return FightTest();
+                if (Wants(16)) yield return HuntPlayerTest();
+                Plugin.FleeFromPlayers.Value = flee; Plugin.HuntMonsters.Value = hunt; Plugin.FollowOthers.Value = follow;
+            }
+
+            // ---------------- 13. cluster behind the oldest ----------------
+            IEnumerator ClusterTest()
+            {
+                Fact("test 13: drones gather behind the oldest");
+                if (Drone == null) yield break;
+                KillDrones();
+                Check(GoInside(), "test 13: stands inside");
+                var spot = OnNav(Me.transform.position + Me.transform.forward * 5f);
+                ParkInside(FarInside(spot, 35f));
+                yield return new WaitForSeconds(1f);
+                var ds = new System.Collections.Generic.List<MonsterAI>();
+                yield return SpawnSwarm(spot, 3, 5f, ds);
+                Check(ds.Count == 3, "test 13: three drones, 5 m apart");
+                if (ds.Count < 3) { KillDrones(); yield break; }
+                var oldest = ds[0];
+                yield return new WaitForSeconds(15f);
+                var leaders = ds.Skip(1).Select(d => M(d)?.Leader()).ToList();
+                Check(leaders.All(l => l == oldest), "test 13: the younger two follow the oldest", string.Join(", ", leaders.Select(l => l == oldest ? "oldest" : l == null ? "none" : "other")));
+                var dist = ds.Skip(1).Select(d => Vector3.Distance(d.transform.position, oldest.transform.position)).ToList();
+                Check(dist.All(x => x < 6f), "test 13: and stay close to it", string.Join(", ", dist.Select(x => x.ToString("0.0") + " m")));
+                yield return LookAt(oldest.transform.position, 5f);
+                yield return Picture("cluster");
+                ParkInside(FarInside(spot, 35f));
+                KillDrones();
+                yield return new WaitForSeconds(Bodies.SwapDelay + 1.5f);
+                ClearDroneBodies();
+            }
+
+            // ---------------- 14. a lone drone runs ----------------
+            IEnumerator LoneFleeTest()
+            {
+                Fact($"test 14: a lone drone runs from the player (SwarmToHuntPlayers {Plugin.SwarmToHuntPlayers.Value})");
+                if (Drone == null) yield break;
+                KillDrones();
+                Check(GoInside(), "test 14: stands inside");
+                yield return new WaitForSeconds(1f);
+                var d = Spawn(Me.transform.position + Me.transform.forward * 4f);
+                Check(d != null, "test 14: a drone 4 m away");
+                if (d == null) yield break;
+                yield return new WaitForSeconds(3.5f);   // past its first seconds
+                int hits = hitsOnMe;
+                float d0 = Vector3.Distance(d.transform.position, Me.transform.position);
+                bool ran = false;
+                for (float end = Time.time + 6f; Time.time < end;) { if (M(d) != null && M(d).Fleeing) ran = true; yield return new WaitForSeconds(0.2f); }
+                float d1 = Vector3.Distance(d.transform.position, Me.transform.position);
+                Check(ran, "test 14: it runs (a lone drone doesn't chase)");
+                Check(d1 > d0 + 2f, "test 14: and gets further away", $"{d0:0.0} m -> {d1:0.0} m");
+                Check(hitsOnMe == hits, "test 14: without stinging", $"{hitsOnMe - hits} stings");
+                KillDrones();
+                yield return new WaitForSeconds(Bodies.SwapDelay + 1.5f);
+                ClearDroneBodies();
+            }
+
+            // ---------------- 15. fights ----------------
+            IEnumerator FightTest()
+            {
+                Fact($"test 15: fights (FightBase {Plugin.FightBase.Value}, FightPerDanger {Plugin.FightPerDanger.Value}, FightCallRange {Plugin.FightCallRange.Value})");
+                if (Drone == null) yield break;
+
+                // a. a small swarm leaves a Nutcracker alone
+                KillDrones();
+                Check(GoInside(), "test 15: stands inside");
+                var spot = OnNav(Me.transform.position + Me.transform.forward * 5f);
+                ParkInside(FarInside(spot, 35f));
+                yield return new WaitForSeconds(1f);
+                var small = new System.Collections.Generic.List<MonsterAI>();
+                yield return SpawnSwarm(spot, 3, 2f, small);
+                var nut = SpawnGame("Nutcracker", spot + Vector3.forward * 8f);
+                if (nut == null) Fact("test 15: no Nutcracker loaded: part a skipped");
+                else
+                {
+                    Fact($"test 15: a Nutcracker needs {ViroxDroneMechanic.Needed(nut)} drones; 3 here");
+                    bool picked = false;
+                    for (float end = Time.time + 12f; Time.time < end;) { if (small.Any(d => d != null && M(d)?.FightTarget == nut)) picked = true; yield return new WaitForSeconds(0.2f); }
+                    Check(!picked, "test 15: three drones don't go for a Nutcracker");
+                    Remove(nut);
+                }
+                KillDrones();
+                yield return new WaitForSeconds(Bodies.SwapDelay + 1.5f);
+                ClearDroneBodies();
+
+                // b. enough of them kill a Hoarding bug, and the fight draws in one further off
+                GoInside();
+                spot = OnNav(Me.transform.position + Me.transform.forward * 5f);
+                ParkInside(FarInside(spot, 35f));
+                yield return new WaitForSeconds(1f);
+                var bugType = Resources.FindObjectsOfTypeAll<EnemyType>().FirstOrDefault(e => e.enemyName == "Hoarding bug");
+                int need = bugType != null ? Mathf.CeilToInt(Plugin.FightBase.Value + Plugin.FightPerDanger.Value * Bodies.Drones(bugType)) : 5;
+                var swarm = new System.Collections.Generic.List<MonsterAI>();
+                yield return SpawnSwarm(spot, need, 2f, swarm);
+                // one more, 20 m off (in call range, probably out of sight)
+                var farAt = OnNav(FarInside(spot, 18f));
+                var far = Vector3.Distance(farAt, spot) <= Plugin.FightCallRange.Value - 2f ? Spawn(farAt) : null;
+                Fact($"test 15: {swarm.Count} drones by the spot{(far != null ? $", one {Vector3.Distance(far.transform.position, spot):0} m off" : ", no spot for a far one in call range")}");
+                yield return new WaitForSeconds(1f);
+                var bug = SpawnGame("Hoarding bug", spot + Vector3.forward * 6f);
+                Check(bug != null, "test 15: a Hoarding bug spawns", bug != null ? $"needs {ViroxDroneMechanic.Needed(bug)}" : "");
+                if (bug == null) { KillDrones(); yield break; }
+                float t0 = Time.time;
+                yield return Until(() => swarm.Any(d => d != null && M(d)?.FightTarget == bug), 15f);
+                Check(swarm.Any(d => d != null && M(d)?.FightTarget == bug), "test 15: the swarm goes for it", $"{Time.time - t0:0.0} s");
+                yield return new WaitForSeconds(1f);
+                if (far != null) Check(M(far)?.FightTarget == bug || bug.isEnemyDead, "test 15: the fight draws in the drone further off", $"{Vector3.Distance(far.transform.position, bug.transform.position):0.0} m from the bug");
+                yield return LookAt(bug.transform.position, 5f);
+                yield return Picture("fight");
+                ParkInside(FarInside(spot, 35f));
+                yield return Until(() => bug == null || bug.isEnemyDead, 40f);
+                Check(bug == null || bug.isEnemyDead, "test 15: and kills it", $"{Time.time - t0:0.0} s");
+                // its corpse becomes more drones (the corpse rule), if there's room
+                int before = Drones().Length;
+                yield return new WaitForSeconds(Bodies.SwapDelay + Plugin.NoticeDelay.Value + Plugin.ChannelTime.Value + 8f);
+                Fact($"test 15: drones {before} -> {Drones().Length} after the kill (MaxDrones {Plugin.MaxDrones.Value})");
+                KillDrones();
+                yield return new WaitForSeconds(Bodies.SwapDelay + 1.5f);
+                ClearDroneBodies();
+            }
+
+            // ---------------- 16. a big swarm hunts the player ----------------
+            IEnumerator HuntPlayerTest()
+            {
+                int n = Plugin.SwarmToHuntPlayers.Value;
+                Fact($"test 16: {n} drones hunt the player");
+                if (Drone == null) yield break;
+                KillDrones();
+                Check(GoInside(), "test 16: stands inside");
+                var spot = OnNav(Me.transform.position + Me.transform.forward * 5f);
+                ParkInside(FarInside(spot, 35f));
+                var ds = new System.Collections.Generic.List<MonsterAI>();
+                yield return SpawnSwarm(spot, n, 1.5f, ds);
+                yield return new WaitForSeconds(3f);
+                // the player walks up to them
+                ParkInside(OnNav(spot + Vector3.back * 4f));
+                Me.transform.rotation = Quaternion.LookRotation(new Vector3(spot.x - Me.transform.position.x, 0f, spot.z - Me.transform.position.z));
+                int hits = hitsOnMe; float t0 = Time.time;
+                bool anyRan = false;
+                for (float end = Time.time + 10f; Time.time < end && hitsOnMe == hits;) { if (ds.Any(d => d != null && M(d)?.Fleeing == true)) anyRan = true; yield return new WaitForSeconds(0.2f); }
+                int close = ds.Count(d => d != null && Vector3.Distance(d.transform.position, Me.transform.position) < 3f);
+                Check(!anyRan, "test 16: none of them runs");
+                Check(hitsOnMe > hits, "test 16: they sting the player", $"{hitsOnMe - hits} stings in {Time.time - t0:0.0} s, {close} within 3 m");
+                yield return Picture("swarm-hunts");
+                ParkInside(FarInside(spot, 35f));
+                KillDrones();
+                yield return new WaitForSeconds(Bodies.SwapDelay + 1.5f);
+                ClearDroneBodies();
+            }
+        }
+    }
+}

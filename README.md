@@ -25,10 +25,19 @@ builds two more drones from what's inside. Lose a few people and the facility fi
 - Other monsters hunt it the way they hunt players.
 - Glows, and lights up what's around it.
 
+## The swarm
+
+Drones gather: one that sees an older drone follows the oldest it can see, so a swarm moves where its oldest drone takes
+it. A lone drone, or a small swarm, runs from players and doesn't sting; once enough of them are together they hunt
+players. A swarm that's big enough to win attacks other monsters, and a fight draws in every drone nearby. Everything
+they kill becomes more drones.
+
 ## Settings
 
 Resurrection: `MaxDrones` (8), `DronesPerBody` (2, 0 turns it off), `OtherBodies` (on), `RaiseDrones` (on), `Corpses` (on), `DronesPerDanger` (0.5), `NoticeRange` (30 m), `NoticeDelay` (2 s),
-`ConvertTime` (4 s). Wandering: `LeaveFacility` (on), `DoorChance` (0.35), `OtherMonstersHunt` (on, restart). Looks:
+`ConvertTime` (4 s). Swarm: `FollowOthers` (on), `SwarmSight` (20 m), `SwarmRange` (15 m), `FleeFromPlayers` (on), `SwarmToHuntPlayers` (5),
+`HuntMonsters` (on), `FightBase` (1) and `FightPerDanger` (2): drones needed to attack a monster, `FightCallRange` (30 m),
+`MonsterSting` (1). Wandering: `LeaveFacility` (on), `DoorChance` (0.35), `OtherMonstersHunt` (on, restart). Looks:
 `HoverHeight`, `GlowStrength`, `GlowLight`, `LightBrightness`. Monster Framework adds health, damage, speed, spawns and
 volume. The host's settings count.
 

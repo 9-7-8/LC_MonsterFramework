@@ -10,7 +10,7 @@ using Object = UnityEngine.Object;
 namespace ViroxDrone.Tests
 {
     /// <summary>Design tests 7 (other monsters hunt drones) and 8 (drones go in and out through the doors), solo, with
-    /// --vd-test. Pick tests with --vd-tests 6,7,8,10,11,12 (all of them when it's left out; 9 is the LAN test). Same lines as test 6.</summary>
+    /// --vd-test. Pick tests with --vd-tests 6,7,8,10,11,12,13,14,15,16 (all of them when it's left out; 9 is the LAN test). Same lines as test 6.</summary>
     internal static partial class DroneTest
     {
         static readonly AccessTools.FieldRef<ViroxDroneMechanic, float> NextDoorThought = AccessTools.FieldRefAccess<ViroxDroneMechanic, float>("nextDoorThought");
@@ -32,14 +32,20 @@ namespace ViroxDrone.Tests
         {
             IEnumerator Main()
             {
-                if (Has("--mb-lan-join")) { yield return LanJoiner(); Finish(); yield break; }
-                if (Has("--mb-lan-host")) { yield return LanHost(); Finish(); yield break; }
+                // the body, door and LAN tests stand the player near single drones: they'd run from it (the swarm rule), so
+                // that's off for them; the swarm tests (13-16) switch it back on
+                bool fleeWas = Plugin.FleeFromPlayers.Value, huntWas = Plugin.HuntMonsters.Value;
+                Plugin.FleeFromPlayers.Value = false; Plugin.HuntMonsters.Value = false;
+                if (Has("--mb-lan-join")) { yield return LanJoiner(); Plugin.FleeFromPlayers.Value = fleeWas; Plugin.HuntMonsters.Value = huntWas; Finish(); yield break; }
+                if (Has("--mb-lan-host")) { yield return LanHost(); Plugin.FleeFromPlayers.Value = fleeWas; Plugin.HuntMonsters.Value = huntWas; Finish(); yield break; }
                 if (Wants(6)) yield return Run();
                 if (Wants(7)) yield return PreyTest();
                 if (Wants(8)) yield return DoorTest();
                 if (Wants(10)) yield return OtherBodiesTest();
                 if (Wants(11)) yield return RaiseDroneTest();
                 if (Wants(12)) yield return CorpseTest();
+                Plugin.FleeFromPlayers.Value = fleeWas; Plugin.HuntMonsters.Value = huntWas;
+                yield return SwarmTests();
                 Finish();
             }
 

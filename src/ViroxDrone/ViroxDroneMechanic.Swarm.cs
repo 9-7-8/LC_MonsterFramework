@@ -1,0 +1,217 @@
+using System.Collections.Generic;
+using System.Linq;
+using GameNetcodeStuff;
+using MonsterFramework;
+using UnityEngine;
+
+namespace ViroxDrone
+{
+    /// <summary>The swarm (her design, 2026-12-17): "virox drones should attack and kill other monsters if they have enough
+    /// drones in the nearby area to win, and a fight draws in all nearby drones, and they prefer to move in clusters and if
+    /// they see a virox drone they'll walk over and follow it, and the oldest drone picks where the swarm goes. Single virox
+    /// drones will flee from players, but once they have a large enough swarm they'll attack." All on the owner (the host).
+    /// - Cluster: a drone that sees older drones follows the oldest one it sees; a drone that sees none older leads (roams,
+    ///   scavenges, picks fights), and the others end up behind it. Through a door too.
+    /// - Players: a drone that's after a player with fewer than SwarmToHuntPlayers drones near it runs instead (and doesn't
+    ///   sting); with enough it chases, and calls the drones near it in.
+    /// - Monsters: the leader picks a monster it sees if the drones near enough can win: at least FightBase + FightPerDanger x
+    ///   the monster's danger in drones (its drone count by the corpse rule: a snare flea 1, a Nutcracker 3). A fight draws in
+    ///   every drone within FightCallRange. Each sting takes MonsterSting off the monster. Its corpse then makes more drones.
+    /// Order of a drone's decisions: run from a player, fight, work on a body, follow a rally call, go for a body, pick a
+    /// fight, follow the leader, wander (doors).</summary>
+    public partial class ViroxDroneMechanic
+    {
+        const int ChaseState = 1;
+        EnemyAI fightTarget; float nextSting, nextHuntLook, nextCall;
+        Vector3 rallyTo; float rallyUntil;
+        bool fleeing; Vector3 fleeTo; float nextFleePick;
+        bool forceDoor;
+        static readonly HashSet<EnemyAI> loggedFights = new HashSet<EnemyAI>();
+
+        /// <summary>For the tests and the log: is it running from a player now, and what is it fighting.</summary>
+        internal bool Fleeing => fleeing;
+        internal EnemyAI FightTarget => fightTarget;
+        internal float BornAt => bornAt;
+
+        static IEnumerable<MonsterAI> AliveDrones() { Alive(); return drones; }
+
+        /// <summary>Drones (this one included) within a distance of a spot, on the same side of the facility's walls.</summary>
+        int DronesNear(Vector3 at, float range) => AliveDrones().Count(d => d.isOutside == Monster.isOutside && Vector3.Distance(d.transform.position, at) <= range);
+
+        bool Sees(Vector3 at, float range)
+        {
+            var eye = Monster.transform.position + Vector3.up * 0.8f;
+            if (Vector3.Distance(eye, at) > range) return false;
+            return !Physics.Linecast(eye, at + Vector3.up * 0.5f, StartOfRound.Instance.collidersAndRoomMaskAndDefault, QueryTriggerInteraction.Ignore);
+        }
+
+        /// <summary>Older first; equal spawn times by id, so every drone agrees.</summary>
+        static bool Older(MonsterAI a, MonsterAI b)
+        {
+            var ma = a.Mechanic as ViroxDroneMechanic; var mb = b.Mechanic as ViroxDroneMechanic;
+            float ta = ma != null ? ma.bornAt : 0f, tb = mb != null ? mb.bornAt : 0f;
+            return ta < tb - 0.01f || (Mathf.Abs(ta - tb) <= 0.01f && a.NetworkObjectId < b.NetworkObjectId);
+        }
+
+        /// <summary>The oldest drone this one sees (itself if it sees none older): the one it follows.</summary>
+        internal MonsterAI Leader()
+        {
+            var best = Monster;
+            if (!Plugin.FollowOthers.Value) return best;
+            foreach (var d in AliveDrones())
+            {
+                if (d == Monster || !Older(d, best)) continue;
+                if (Vector3.Distance(d.transform.position, Monster.transform.position) > Plugin.SwarmSight.Value) continue;
+                if (d.isOutside != Monster.isOutside || Sees(d.transform.position, Plugin.SwarmSight.Value)) best = d;   // one through a door is still followed
+            }
+            return best;
+        }
+
+        // ---------------- before anything else ----------------
+        /// <summary>Owner: running from a player, a fight, a rally call. True when it has decided.</summary>
+        bool SwarmFirst()
+        {
+            // a fight goes on while there's one
+            if (fightTarget != null)
+            {
+                if (!Fightable(fightTarget) || Vector3.Distance(fightTarget.transform.position, Monster.transform.position) > Plugin.FightCallRange.Value * 1.5f) EndFight();
+                else { fleeing = false; Fight(); return true; }
+            }
+            // a player it's after: run from them, or (enough of them) chase and call the others
+            var p = Monster.currentBehaviourStateIndex == ChaseState ? Monster.targetPlayer : null;
+            if (p != null && !p.isPlayerDead)
+            {
+                int n = DronesNear(Monster.transform.position, Plugin.SwarmRange.Value);
+                if (Plugin.FleeFromPlayers.Value && n < Plugin.SwarmToHuntPlayers.Value) { Flee(p.transform.position); return true; }
+                fleeing = false;
+                if (Time.time >= nextCall) { nextCall = Time.time + 1f; CallIn(p.transform.position, null); }
+                return true;   // the framework's chase moves it
+            }
+            fleeing = false;
+            if (Time.time < rallyUntil)
+            {
+                if (Vector3.Distance(Monster.transform.position, rallyTo) < 2.5f) rallyUntil = 0f;
+                else { StopSearching(); Monster.SetDestinationToPosition(rallyTo); return true; }
+            }
+            return false;
+        }
+
+        void Flee(Vector3 from)
+        {
+            fleeing = true;
+            if (channelEnd > 0f) StopChannel();
+            if (goalCode >= 0) Release();
+            if (Time.time >= nextFleePick || Vector3.Distance(Monster.transform.position, fleeTo) < 2f)
+            {
+                nextFleePick = Time.time + 3f;
+                var node = Monster.ChooseFarthestNodeFromPosition(from);
+                var away = Monster.transform.position - from; away.y = 0f;
+                fleeTo = node != null ? node.position : Monster.transform.position + (away.sqrMagnitude > 0.01f ? away.normalized : Vector3.forward) * 8f;
+            }
+            Monster.movingTowardsTargetPlayer = false;
+            Monster.SetDestinationToPosition(fleeTo);
+        }
+
+        // ---------------- fights ----------------
+        static bool Fightable(EnemyAI t) => t != null && !t.isEnemyDead && t.gameObject.activeInHierarchy && t.enemyType != null && t.enemyType.canDie
+            && !Bodies.IsDrone(t) && t.transform.position.y > -5000f;
+
+        /// <summary>Drones it takes to beat this monster: FightBase + FightPerDanger x its danger (snare flea 1, Nutcracker 3).</summary>
+        internal static int Needed(EnemyAI t) => Mathf.CeilToInt(Plugin.FightBase.Value + Plugin.FightPerDanger.Value * Bodies.Drones(t.enemyType));
+
+        /// <summary>A monster it sees that the drones near enough can beat (the nearest), or null.</summary>
+        EnemyAI PickMonster()
+        {
+            EnemyAI best = null; float bestD = float.MaxValue;
+            var rm = RoundManager.Instance;
+            if (rm == null) return null;
+            int here = DronesNear(Monster.transform.position, Plugin.FightCallRange.Value);
+            foreach (var t in rm.SpawnedEnemies)
+            {
+                if (!Fightable(t) || t.isOutside != Monster.isOutside) continue;
+                float d = Vector3.Distance(t.transform.position, Monster.transform.position);
+                if (d > Plugin.SwarmSight.Value || d >= bestD || !Sees(t.transform.position, Plugin.SwarmSight.Value)) continue;
+                if (here < Needed(t)) continue;
+                best = t; bestD = d;
+            }
+            return best;
+        }
+
+        void StartFight(EnemyAI t)
+        {
+            fightTarget = t;
+            if (channelEnd > 0f) StopChannel();
+            if (goalCode >= 0) Release();
+            door = null;
+            StopSearching();
+            if (loggedFights.Add(t))
+                Plugin.Log.LogInfo($"Virox Drones go for a {t.enemyType.enemyName}: {DronesNear(Monster.transform.position, Plugin.FightCallRange.Value)} near, {Needed(t)} needed");
+            CallIn(t.transform.position, t);
+        }
+
+        /// <summary>Every drone this computer runs, within FightCallRange: joins the fight, or comes over (a player hunt).</summary>
+        void CallIn(Vector3 at, EnemyAI t)
+        {
+            foreach (var d in AliveDrones())
+            {
+                if (d == Monster || !d.IsOwner || d.isOutside != Monster.isOutside || !(d.Mechanic is ViroxDroneMechanic m)) continue;
+                if (Vector3.Distance(d.transform.position, at) > Plugin.FightCallRange.Value) continue;
+                if (t != null) { if (m.fightTarget == null) { m.fightTarget = t; m.StopSearching(); if (m.channelEnd > 0f) m.StopChannel(); if (m.goalCode >= 0) m.Release(); } }
+                else if (m.fightTarget == null) { m.rallyTo = at; m.rallyUntil = Time.time + 6f; }
+            }
+        }
+
+        void Fight()
+        {
+            var t = fightTarget; var at = t.transform.position;
+            Monster.movingTowardsTargetPlayer = false;
+            Monster.SetDestinationToPosition(at, checkForPath: false);
+            float reach = 1.3f + (t.agent != null ? t.agent.radius : 0.5f);
+            if (Vector3.Distance(Monster.transform.position, at) > reach || Time.time < nextSting) return;
+            nextSting = Time.time + Mathf.Max(0.3f, Monster.Type?.Spec.AttackCooldown ?? 1.2f);
+            int hit = Mathf.Max(1, Plugin.MonsterSting.Value);
+            if (t is MonsterAI mt) Api.Damage(mt, hit, null);
+            else t.HitEnemyOnLocalClient(hit, (at - Monster.transform.position).normalized, null, true, -1);
+            Monster.PlaySound("attack");
+        }
+
+        void EndFight()
+        {
+            fightTarget = null;
+            if (Monster.currentBehaviourStateIndex == 0 && (Monster.currentSearch == null || !Monster.currentSearch.inProgress)) Monster.StartSearch(Monster.transform.position);
+        }
+
+        void StopSearching() { if (Monster.currentSearch != null && Monster.currentSearch.inProgress) Monster.StopSearch(Monster.currentSearch, true); }
+
+        // ---------------- after bodies ----------------
+        /// <summary>Owner, with no body to go for: a leader picks a fight; a follower follows. True when it has decided.</summary>
+        bool SwarmAfter()
+        {
+            var leader = Leader();
+            if (leader == Monster)
+            {
+                if (Plugin.HuntMonsters.Value && Time.time >= nextHuntLook)
+                {
+                    nextHuntLook = Time.time + 1f;
+                    var t = PickMonster();
+                    if (t != null) { StartFight(t); Fight(); return true; }
+                }
+                if (Monster.currentBehaviourStateIndex == 0 && door == null && (Monster.currentSearch == null || !Monster.currentSearch.inProgress)) Monster.StartSearch(Monster.transform.position);
+                return false;   // it leads: roams and wanders as before
+            }
+            // follow the leader, through a door if it went through one
+            if (leader.isOutside != Monster.isOutside)
+            {
+                if (door == null) forceDoor = true;
+                return Wander();
+            }
+            door = null;
+            StopSearching();
+            var at = leader.transform.position;
+            float spread = 1.5f + (Monster.NetworkObjectId % 5) * 0.4f;
+            var spot = at + Quaternion.Euler(0f, (Monster.NetworkObjectId % 8) * 45f, 0f) * Vector3.back * spread;
+            if (Vector3.Distance(Monster.transform.position, at) > spread + 1f) Monster.SetDestinationToPosition(spot);
+            return true;
+        }
+    }
+}

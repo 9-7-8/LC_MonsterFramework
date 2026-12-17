@@ -23,7 +23,8 @@ namespace ViroxDrone
     internal static class Bodies
     {
         static bool looked;
-        static Type ecBody, ceBody, sbSyncer;
+        static Type ecBody, ceBody, sbSyncer, veldScrap, remnantsBody;
+        static FieldInfo veldType;
         static FieldInfo ecKind, ecSource, ratingScore, ratingOn;
         static PropertyInfo ceMiddle;
         static MethodInfo kindOf;
@@ -68,9 +69,15 @@ namespace ViroxDrone
             sbSpawns = sbInstance != null ? AccessTools.Field(sbPlugin, "BodySpawns")?.GetValue(sbInstance) as IDictionary : null;
             sbCfg = sbPlugin != null ? AccessTools.Property(sbPlugin, "cfg")?.GetValue(null) : null;
             sbDelay = sbCfg != null ? AccessTools.Property(sbCfg.GetType(), "BODY_SPAWN_DELAY") : null;
+            // VELD Enhanced Monsters 1.4.0: EnemyScrap carries the monster's EnemyType; the corpse is moved away at once
+            veldScrap = AccessTools.TypeByName("EnhancedMonsters.Monobehaviours.EnemyScrap");
+            veldType = veldScrap != null ? AccessTools.Field(veldScrap, "enemyType") : null;
+            // KawaiiBone Remnants 1.4.4: earlier crews' bodies (its class name ends in Object, so the name rule misses it)
+            remnantsBody = AccessTools.TypeByName("Remnants.Behaviours.BodyGrabbableObject");
             Plugin.Log.LogInfo("Bodies drones can take: crew members'; " +
                 $"Crew Expendable {(ceBody != null ? "found" : "not installed")}; " +
                 $"Extermination Crew {(ecBody != null ? $"found (drone kind {droneKind}, body delay {Delay(ecDelay):0.0} s, danger scores {(ecRatings != null ? ecRatings.Count + " monsters" : "not readable")})" : "not installed")}; " +
+                $"Enhanced Monsters {(veldScrap != null ? "found" : "not installed")}; Remnants {(remnantsBody != null ? "found" : "not installed")}; " +
                 $"Sell Bodies {(sbSyncer != null ? $"found ({(sbSpawns != null ? sbSpawns.Count + " body items" : "body list not readable")}, delay {SbDelay:0.0} s)" : "not installed")}; " +
                 "any item named a body, corpse or ragdoll; dead monsters");
         }
@@ -126,6 +133,11 @@ namespace ViroxDrone
                 try { type = ByKind((int)ecKind.GetValue(g)); } catch { }
                 return true;
             }
+            if (veldScrap != null && veldScrap.IsInstanceOfType(g))
+            {
+                try { type = veldType?.GetValue(g) as EnemyType; } catch { }
+                return true;
+            }
             if (sbSyncer != null && g.GetComponent(sbSyncer) != null)
             {
                 if (sbSpawns != null)
@@ -164,7 +176,7 @@ namespace ViroxDrone
             if (g == null || g is RagdollGrabbableObject) return false;
             Look();
             var t = g.GetType();
-            if ((ecBody != null && ecBody.IsAssignableFrom(t)) || (ceBody != null && ceBody.IsAssignableFrom(t))) return true;
+            if ((ecBody != null && ecBody.IsAssignableFrom(t)) || (ceBody != null && ceBody.IsAssignableFrom(t)) || (remnantsBody != null && remnantsBody.IsAssignableFrom(t))) return true;
             var n = t.Name;
             return n.EndsWith("Body", StringComparison.Ordinal) || n.IndexOf("Corpse", StringComparison.OrdinalIgnoreCase) >= 0
                 || n.IndexOf("Ragdoll", StringComparison.OrdinalIgnoreCase) >= 0;
