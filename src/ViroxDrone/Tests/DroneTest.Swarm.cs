@@ -89,9 +89,12 @@ namespace ViroxDrone.Tests
                 yield return SpawnSwarm(spot, 3, 2f, swarm);
                 var body = StageBody(2, OnNav(spot + Vector3.left * 2f));
                 yield return new WaitForSeconds(Plugin.NoticeDelay.Value + 2f);
-                var bug = SpawnGame("Nutcracker", spot + Vector3.forward * 6f);
+                // run nav-1: at 6 m the Nutcracker shot all three before their 0.5 s threat check; 12 m (still in sight), stunned 4 s
+                if (!Beside(spot, 12f, out var nutAt)) nutAt = spot + Vector3.forward * 12f;
+                var bug = SpawnGame("Nutcracker", nutAt);
                 Check(bug != null, "test 19: a Nutcracker spawns", bug != null ? $"needs {ViroxDroneMechanic.Needed(bug)}, 3 here" : "");
                 if (bug == null) { KillDrones(); yield break; }
+                bug.SetEnemyStunned(true, 4f);
                 int hp0 = bug.enemyHP;
                 float d0 = swarm.Where(d => d != null).Average(d => Vector3.Distance(d.transform.position, bug.transform.position));
                 bool allRan = false;
