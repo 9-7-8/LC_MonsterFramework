@@ -36,6 +36,10 @@ namespace ViroxDrone
         internal bool Fleeing => fleeing;
         internal EnemyAI FightTarget => fightTarget;
         internal float BornAt => bornAt;
+        bool BusyWithBody => channelEnd > 0f || goalCode >= 0;
+
+        /// <summary>A drone too few to hunt players never stings one, even before it has turned to run (run 2: two stings first).</summary>
+        bool TooFewToSting => Plugin.FleeFromPlayers.Value && DronesNear(Monster.transform.position, Plugin.SwarmRange.Value) < Plugin.SwarmToHuntPlayers.Value;
 
         // ---------------- hunters' hits ----------------
         static readonly System.Reflection.MethodInfo isHunter = HarmonyLib.AccessTools.Method(HarmonyLib.AccessTools.TypeByName("MonsterFramework.Prey"), "IsHunter");
@@ -115,12 +119,16 @@ namespace ViroxDrone
                 int n = DronesNear(Monster.transform.position, Plugin.SwarmRange.Value);
                 if (Plugin.FleeFromPlayers.Value && n < Plugin.SwarmToHuntPlayers.Value) { hunting = false; Flee(p.transform.position); return true; }
                 fleeing = false;
+                // run 2: this branch took every drone that had seen a player, so none ever reached or finished a body. A body
+                // it has picked or is taking apart comes first (as before the swarm), and a drone too few to hunt that
+                // doesn't flee (FleeFromPlayers off) just goes on as it did before the swarm
+                if (BusyWithBody || n < Plugin.SwarmToHuntPlayers.Value) { hunting = false; return false; }
                 if (!hunting) { hunting = true; Monster.PlaySound("hunt"); }   // low and menacing: the swarm turns on the players
                 if (Time.time >= nextCall) { nextCall = Time.time + 1f; CallIn(p.transform.position, null); }
                 return true;   // the framework's chase moves it
             }
             fleeing = false; hunting = false;
-            if (Time.time < rallyUntil)
+            if (Time.time < rallyUntil && !BusyWithBody)   // a rally call doesn't pull a drone off a body
             {
                 if (Vector3.Distance(Monster.transform.position, rallyTo) < 2.5f) rallyUntil = 0f;
                 else { StopSearching(); Monster.SetDestinationToPosition(rallyTo); return true; }

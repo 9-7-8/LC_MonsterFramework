@@ -73,7 +73,7 @@ namespace ViroxDrone
             if (Monster.IsServer) Monster.PlaySound("spawn");   // empty slot until she picks one
         }
 
-        public override bool OnHitPlayer(PlayerControllerB player, ref int damage) => Time.time - bornAt > 2f && !fleeing;   // a drone running away doesn't sting
+        public override bool OnHitPlayer(PlayerControllerB player, ref int damage) => Time.time - bornAt > 2f && !fleeing && !TooFewToSting;   // a drone running away, or alone, doesn't sting
 
         // ---------------- the owner's decisions (five times a second) ----------------
         public override bool OnOwnerInterval()
