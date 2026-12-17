@@ -6,7 +6,7 @@ using Object = UnityEngine.Object;
 
 namespace ViroxDrone.Tests
 {
-    /// <summary>Design tests 13-17, the swarm (her design 2026-12-17), solo with --vd-test: 13 the drones gather behind the
+    /// <summary>Design tests 13-18, the swarm (her design 2026-12-17), solo with --vd-test: 13 the drones gather behind the
     /// oldest; 14 a lone drone runs from the player and doesn't sting; 15 a swarm big enough kills a Hoarding bug, the fight
     /// draws in a drone further off, and a small swarm leaves a Nutcracker alone; 16 a big swarm hunts the player. (A snare
     /// flea waits on the ceiling, out of a drone's reach, so 15 uses a Hoarding bug, the next weakest on the ground.)</summary>
@@ -19,6 +19,53 @@ namespace ViroxDrone.Tests
             static ViroxDroneMechanic M(MonsterAI d) => d != null ? d.Mechanic as ViroxDroneMechanic : null;
 
             /// <summary>Spawns drones around a spot, one every 0.4 s (so their ages differ), and waits for their mechanics.</summary>
+            // ---------------- 18. only monsters that can die (the user 2026-12-17) ----------------
+            static EnemyAI blocked;
+            static bool BlockHits(EnemyAI __instance) => __instance != blocked;   // test only: a "mod" that makes one monster immortal
+
+            IEnumerator KillableTest()
+            {
+                Fact("test 18: drones fight only monsters that can die, asked live");
+                Check(GoInside(), "test 18: stands inside");
+                var spot = OnNav(Me.transform.position + Me.transform.forward * 5f);
+                ParkInside(FarInside(spot, 35f));
+                yield return new WaitForSeconds(1f);
+                var bug = SpawnGame("Hoarding bug", spot + Vector3.forward * 5f);
+                Check(bug != null, "test 18: a Hoarding bug spawns");
+                if (bug == null) yield break;
+                var type = bug.enemyType; bool canDieWas = type.canDie;
+                // a. the game (or a mod) says it can't die: never picked
+                type.canDie = false;
+                var swarm = new System.Collections.Generic.List<MonsterAI>();
+                yield return SpawnSwarm(spot, ViroxDroneMechanic.Needed(bug) + 2, 2f, swarm);
+                bool picked = false;
+                for (float end = Time.time + 10f; Time.time < end;) { if (swarm.Any(d => d != null && M(d)?.FightTarget == bug)) picked = true; yield return new WaitForSeconds(0.2f); }
+                ViroxDroneMechanic.Killable(bug, out var why);
+                Check(!picked, "test 18: with canDie off it's never picked", $"why: {why}");
+                // b. a mod turns it killable (canDie flipped at runtime, as Extermination Crew and EverythingCanDie do): picked.
+                // Its damage is blocked from here on (part c), so the fight can't end it before c is checked
+                var h = new HarmonyLib.Harmony("ViroxDrone.Test18");
+                blocked = bug;
+                h.Patch(HarmonyLib.AccessTools.Method(typeof(EnemyAI), nameof(EnemyAI.HitEnemyOnLocalClient)), prefix: new HarmonyLib.HarmonyMethod(typeof(Runner), nameof(BlockHits)));
+                h.Patch(HarmonyLib.AccessTools.Method(typeof(EnemyAI), nameof(EnemyAI.HitEnemy)), prefix: new HarmonyLib.HarmonyMethod(typeof(Runner), nameof(BlockHits)));
+                type.canDie = true;
+                float t0 = Time.time;
+                yield return Until(() => swarm.Any(d => d != null && M(d)?.FightTarget == bug), 15f);
+                ViroxDroneMechanic.Killable(bug, out why);
+                Check(swarm.Any(d => d != null && M(d)?.FightTarget == bug), "test 18: turned killable at runtime, the swarm goes for it", $"{Time.time - t0:0.0} s, why: {why}");
+                // c. its damage is blocked (a mod making it immortal another way): after a few stings that take nothing off, the swarm leaves it for the round
+                t0 = Time.time;
+                yield return Until(() => bug == null || bug.isEnemyDead || !ViroxDroneMechanic.Killable(bug, out _), 40f);
+                bool left = bug != null && !bug.isEnemyDead && !ViroxDroneMechanic.Killable(bug, out why);
+                Check(left, "test 18: damage blocked, the swarm marks it unbeatable and leaves it", $"{Time.time - t0:0.0} s, why: {why}");
+                yield return new WaitForSeconds(3f);
+                Check(!swarm.Any(d => d != null && !d.isEnemyDead && M(d)?.FightTarget == bug), "test 18: and no drone is still fighting it");
+                h.UnpatchSelf(); blocked = null;
+                type.canDie = canDieWas;
+                Remove(bug);
+                KillDrones();
+            }
+
             // ---------------- 17. a big swarm (no pass/fail cap: facts to see how it scales) ----------------
             IEnumerator StressTest()
             {
@@ -95,6 +142,7 @@ namespace ViroxDrone.Tests
                 if (Wants(14)) { yield return Clean(); yield return LoneFleeTest(); }
                 if (Wants(15)) { yield return Clean(); yield return FightTest(); }
                 if (Wants(16)) { yield return Clean(); yield return HuntPlayerTest(); }
+                if (Wants(18)) { yield return Clean(); yield return KillableTest(); }
                 if (Wants(17)) { yield return Clean(); yield return StressTest(); }
                 Plugin.FleeFromPlayers.Value = flee; Plugin.HuntMonsters.Value = hunt; Plugin.FollowOthers.Value = follow;
             }

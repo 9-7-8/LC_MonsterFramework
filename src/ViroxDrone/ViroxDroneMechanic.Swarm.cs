@@ -166,8 +166,67 @@ namespace ViroxDrone
         }
 
         // ---------------- fights ----------------
-        static bool Fightable(EnemyAI t) => t != null && !t.isEnemyDead && t.gameObject.activeInHierarchy && t.enemyType != null && t.enemyType.canDie
-            && !Bodies.IsDrone(t) && t.transform.position.y > -5000f;
+        static bool Fightable(EnemyAI t) => t != null && !t.isEnemyDead && t.gameObject.activeInHierarchy && t.enemyType != null
+            && !Bodies.IsDrone(t) && t.transform.position.y > -5000f && Killable(t);
+
+        // ---------------- can it die? ----------------
+        // the user, 2026-12-17: "Drones should only attack monsters which can be killed, taking into account if any mods are added
+        // which change this either way". Asked live each time, from the monster and the mods that decide it, never a fixed list.
+        const string EcdaGuid = "nwnt.EverythingCanDieAlternative";
+        static readonly System.Reflection.MethodInfo ecdaEnabled = HarmonyLib.AccessTools.Method(HarmonyLib.AccessTools.TypeByName("EverythingCanDieAlternative.Plugin"), "IsModEnabledForEnemy", new[] { typeof(string) });
+        static readonly Dictionary<EnemyType, string> killableLogged = new Dictionary<EnemyType, string>();
+        static readonly HashSet<EnemyType> unbeatable = new HashSet<EnemyType>();   // this round: stings that never took health off
+        static int unbeatableRound = -1;
+
+        static bool ecdaOn; static float ecdaCheckedAt = -100f;
+
+        /// <summary>Everything Can Die Alternative is installed and its patches are live (Extermination Crew un-patches it when it
+        /// makes monsters killable itself). Checked every 10 s.</summary>
+        static bool EcdaPatchesOn()
+        {
+            if (!BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey(EcdaGuid) || ecdaEnabled == null) return false;
+            if (Time.time - ecdaCheckedAt < 10f) return ecdaOn;
+            ecdaCheckedAt = Time.time;
+            try { ecdaOn = HarmonyLib.Harmony.GetAllPatchedMethods().Any(m => HarmonyLib.Harmony.GetPatchInfo(m)?.Owners.Contains(EcdaGuid) == true); }
+            catch { ecdaOn = true; }
+            return ecdaOn;
+        }
+
+        /// <summary>Can this monster die right now, in this game? And why (for the log).</summary>
+        internal static bool Killable(EnemyAI t, out string why)
+        {
+            why = "dead"; if (t == null || t.isEnemyDead || t.enemyType == null) return false;
+            var type = t.enemyType;
+            if (StartOfRound.Instance != null && StartOfRound.Instance.randomMapSeed != unbeatableRound) { unbeatable.Clear(); unbeatableRound = StartOfRound.Instance.randomMapSeed; }
+            if (unbeatable.Contains(type)) { why = "no damage (stings took no health off it this round)"; return false; }
+            if (t is MonsterAI m) { why = "MF"; return type.canDie && m.Type != null; }   // a framework monster: its own spec sets canDie
+            bool ecda = false;
+            if (EcdaPatchesOn())
+            {
+                try { ecda = (bool)ecdaEnabled.Invoke(null, new object[] { type.enemyName }); } catch { }
+                if (ecda) { why = "ECD"; return true; }
+                if (!type.canDie) { why = "ECD switch off"; return false; }
+            }
+            if (!type.canDie) { why = "canDie off"; return false; }
+            if (t.enemyHP <= 0) { why = "no health"; return false; }
+            why = Bodies.EcLoaded ? "canDie (Extermination Crew makes every monster killable when its setting is on)" : "canDie";
+            return true;
+        }
+
+        static bool Killable(EnemyAI t)
+        {
+            bool k = Killable(t, out var why);
+            if (t?.enemyType != null && (!killableLogged.TryGetValue(t.enemyType, out var was) || was != why))
+            {
+                killableLogged[t.enemyType] = why;
+                Plugin.Log.LogInfo($"Virox Drones: {t.enemyType.enemyName} killable = {(k ? "yes" : "no")} (why: {why})");
+            }
+            return k;
+        }
+
+        // the fallback: a fight that never takes health off (a mod that blocks damage) marks the type unbeatable for the round
+        const int StingsToTell = 8;
+        int fightStings, fightHp0;
 
         /// <summary>Drones it takes to beat this monster: FightBase + FightPerDanger x its danger (snare flea 1, Nutcracker 3).</summary>
         internal static int Needed(EnemyAI t) => Mathf.CeilToInt(Plugin.FightBase.Value + Plugin.FightPerDanger.Value * Bodies.Drones(t.enemyType));
@@ -196,7 +255,7 @@ namespace ViroxDrone
 
         void StartFight(EnemyAI t)
         {
-            fightTarget = t;
+            fightTarget = t; fightStings = 0; fightHp0 = t.enemyHP;
             if (channelEnd > 0f) StopChannel();
             if (goalCode >= 0) Release();
             door = null;
@@ -214,7 +273,7 @@ namespace ViroxDrone
             {
                 if (d == Monster || !d.IsOwner || d.isOutside != Monster.isOutside || !(d.Mechanic is ViroxDroneMechanic m)) continue;
                 if (Vector3.Distance(d.transform.position, at) > Plugin.FightCallRange.Value) continue;
-                if (t != null) { if (m.fightTarget == null) { m.fightTarget = t; m.StopSearching(); if (m.channelEnd > 0f) m.StopChannel(); if (m.goalCode >= 0) m.Release(); } }
+                if (t != null) { if (m.fightTarget == null) { m.fightTarget = t; m.fightStings = 0; m.StopSearching(); if (m.channelEnd > 0f) m.StopChannel(); if (m.goalCode >= 0) m.Release(); } }
                 else if (m.fightTarget == null) { m.rallyTo = at; m.rallyUntil = Time.time + 6f; }
             }
         }
@@ -231,11 +290,18 @@ namespace ViroxDrone
             if (t is MonsterAI mt) Api.Damage(mt, hit, null);
             else t.HitEnemyOnLocalClient(hit, (at - Monster.transform.position).normalized, null, true, -1);
             Monster.PlaySound("attack");
+            if (fightStings == 0) fightHp0 = t.enemyHP + hit;   // joined a fight: count from its health now
+            if (++fightStings >= StingsToTell && !t.isEnemyDead && t.enemyHP >= fightHp0 && unbeatable.Add(t.enemyType))
+            {
+                Plugin.Log.LogInfo($"VD FACT Virox Drones: {t.enemyType.enemyName} took {fightStings} stings without losing health; left alone this round");
+                killableLogged.Remove(t.enemyType);
+                EndFight();
+            }
         }
 
         void EndFight()
         {
-            fightTarget = null;
+            fightTarget = null; fightStings = 0;
             if (Monster.currentBehaviourStateIndex == 0 && (Monster.currentSearch == null || !Monster.currentSearch.inProgress)) Monster.StartSearch(Monster.transform.position);
         }
 
