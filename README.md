@@ -65,7 +65,7 @@ turns it around by itself; `ModelTurn` turns it by hand.
 | `SoundVolume`, `SoundRange` | 1, 30 m | Loudness (also a live setting, 0 to 2) and how far away it's heard. |
 | `IdleEvery`, `IdleEveryMax` | 8, 16 s | An idle sound every this many seconds (random in between). |
 | `SoundsAttractMonsters` | false | Its sounds are noises the game's hearing monsters (Eyeless dogs) react to. |
-| `Prey`, `PreyHitEvery` | false, 1 s | Other monsters hunt it the way they hunt players; a hunting monster touching it takes one hit off it per this many seconds. |
+| `Prey`, `PreyHitEvery` | false, 1 s | Other monsters hunt it the way they hunt players; a hunting monster touching it, or within reach of it (1.2 m plus both monsters' radii), takes one hit off it per this many seconds. |
 
 ### A mechanic
 
@@ -108,7 +108,7 @@ too; attack and hurt on its effects source, the rest on its voice.
 sight; of the game's monsters, those listed in the `Prey` › `Hunters` setting do (by class name; default: Thumper, Bracken,
 Bunker spider, Nutcracker, Masked, Butler, Hygrodere, Coil-head, Baboon hawk, Kidnapper fox, Maneater, Forest keeper; not the
 Eyeless dogs, which hunt by sound). Each hunter steers toward the nearest prey it can see within `SightRange` (20 m),
-unless it's following a player who is closer. Touching prey takes a hit off it every `PreyHitEvery` seconds.
+unless it's following a player who is closer. Touching prey, or coming within reach of it (1.2 m plus both radii, 2.5 m of height), takes a hit off it every `PreyHitEvery` seconds, applied on the prey's owner.
 
 ## Public API (`MonsterFramework.Api`)
 
