@@ -8,6 +8,11 @@ F="$(cd "$(dirname "$0")/.." && pwd)"
 MODEL="$(cd "$1" && pwd)"; NAME="$2"; OUT="$3"
 [ -n "$NAME" ] && [ -n "$OUT" ] || { echo "usage: build_monster.sh <model folder> <bundle name> <output folder>"; exit 2; }
 U="$F/../lethal-company/unity-project"
+# Batch-mode Unity gets its licence token only from a running Unity Hub (an MSIX app on the laptop, not in Program Files):
+# without it Unity says "No valid Unity Editor license found". Start the Hub if it isn't running (2026-12-17).
+if ! tasklist //FI "IMAGENAME eq Unity Hub.exe" //NH | grep -qi "unity hub"; then
+  echo "starting Unity Hub for the licence"; explorer.exe 'shell:AppsFolder\UnityTechnologies.UnityHub_2vrhnee42bhxm!UnityHub' || true; sleep 30
+fi
 rm -rf "$U/Assets/MonsterFramework" "$U/Assets/MonsterFramework.meta" "$U/MonsterBuild"
 mkdir -p "$U/Assets/MonsterFramework/Editor" "$U/Assets/MonsterFramework/Monster"
 cp "$F/unity/MonsterBundleBuilder.cs" "$U/Assets/MonsterFramework/Editor/"
