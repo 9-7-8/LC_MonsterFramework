@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.13
+- Prey: a hunter within reach (1.2 m plus both monsters' radii, 2.5 m of height) hits its prey every PreyHitEvery on the
+  prey's owner, not only when their colliders touch (a Thumper next to a hovering monster never hurt it).
+- Monster types get a silent clip, not none, in the game's death sound fields: the game plays them unchecked, so every
+  framework monster's death logged a missing-AudioClip warning. The framework still plays the monster's own die sound.
+- Self-test: the aim check counts a wall only between the camera and the model's box (the model's own colliders and the
+  floor under a low model no longer count), and the body check looks where the monster died, within 8 m (a corpse
+  another mod moves away, or a hovering monster's body falling to the floor, no longer reads as no body).
+
 ## 0.1.12
 - Self-test portraits: back to 0.1.10's rules for a place (the 0.1.11 loosening let far places behind walls in); the
   relaxed set only when those give nothing; a place with a wall between the camera and the model is never used, and the
