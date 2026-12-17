@@ -19,7 +19,12 @@ namespace ViroxDrone.Tests
             {
                 int code = ViroxDroneMechanic.NetBase + (int)item.NetworkObjectId;
                 Fact($"{what}: {item.itemProperties?.itemName} ({item.GetType().Name}) at {item.transform.position}, code {code}");
-                if (!Drones().Any()) Spawn(item.transform.position + Vector3.right * 6f);
+                if (!Drones().Any())
+                {
+                    if (!Beside(item.transform.position, 6f, out var near)) Fact($"{what}: no walkable spot 6 m from the body; the drone goes on the nearest navmesh");
+                    var d = Spawn(near);
+                    yield return OnMesh(d, what);
+                }
                 float t0 = Time.time;
                 yield return Until(() => Channelling(code), Plugin.NoticeDelay.Value + 20f);
                 Check(Channelling(code), $"{what}: a drone goes to it and starts taking it apart", $"{Time.time - t0:0.0} s");
@@ -42,7 +47,9 @@ namespace ViroxDrone.Tests
                 KillDrones();
                 Check(GoInside(), "test 10: stands inside");
                 yield return new WaitForSeconds(1f);
-                var spot = OnNav(Me.transform.position + Me.transform.forward * 4f);
+                bool placed = Beside(Me.transform.position, 4f, out var spot);
+                Check(placed, "test 10: a walkable spot on this floor", $"{spot}");
+                if (!placed) yield break;
                 ParkInside(FarInside(spot, 35f));
                 yield return new WaitForSeconds(1f);
 
@@ -59,6 +66,7 @@ namespace ViroxDrone.Tests
                     if (ce != null)
                     {
                         yield return new WaitForSeconds(3f);   // it falls and freezes
+                        StayPut(ce, spot, "test 10 ce body");
                         Check(Bodies.LooksLikeBody(ce), "test 10: the drone counts it as a body");
                         yield return RaiseItem(ce, "ce body", Plugin.DronesPerBody.Value);
                         ParkInside(FarInside(spot, 35f));
@@ -77,7 +85,7 @@ namespace ViroxDrone.Tests
                 if (ecSpawn == null || of == null || bug == null) Fact($"test 10: Extermination Crew's body skipped (EC {(ecBodies != null)}, Spawn {(ecSpawn != null)}, Hoarding bug {(bug != null)})");
                 else
                 {
-                    var at = OnNav(spot + Vector3.forward * 3f);
+                    if (!Beside(spot, 3f, out var at)) at = spot;
                     int before = Object.FindObjectsOfType<GrabbableObject>().Length;
                     IEnumerator run = null;
                     try { run = ecSpawn.Invoke(null, new object[] { null, 0UL, (int)of.Invoke(null, new object[] { bug }), 30, at, true, "Hoarding bug (test)" }) as IEnumerator; }
@@ -90,6 +98,7 @@ namespace ViroxDrone.Tests
                     if (ec != null)
                     {
                         yield return new WaitForSeconds(2f);
+                        StayPut(ec, at, "test 10 ec body");
                         Check(Bodies.MonsterBody(ec, out var et, out _) && et == bug, "test 10: the drone reads it as a Hoarding bug's body", et != null ? et.enemyName : "unknown");
                         yield return RaiseItem(ec, "ec body", Bodies.Drones(bug));
                     }
@@ -189,13 +198,19 @@ namespace ViroxDrone.Tests
                 ClearDroneBodies();
                 Check(GoInside(), "test 11: stands inside");
                 yield return new WaitForSeconds(1f);
-                var spot = OnNav(Me.transform.position + Me.transform.forward * 4f);
+                bool placed = Beside(Me.transform.position, 4f, out var spot);
+                bool near = Beside(spot, 6f, out var raiserAt);
+                Check(placed && near, "test 11: two walkable spots on this floor", $"{spot}, {raiserAt}");
+                if (!placed || !near) yield break;
                 ParkInside(FarInside(spot, 35f));
-                var raiser = Spawn(spot + Vector3.right * 6f);
+                var raiser = Spawn(raiserAt);
                 var victim = Spawn(spot);
                 Check(raiser != null && victim != null, "test 11: two drones");
                 if (raiser == null || victim == null) yield break;
-                yield return new WaitForSeconds(3.5f);   // past the raiser's first 3 s
+                yield return OnMesh(raiser, "test 11 raiser");
+                yield return OnMesh(victim, "test 11 victim");
+                Fact($"test 11: flee rules off (players {Plugin.FleeFromPlayers.Value}, monsters {Plugin.FleeFromMonsters.Value}, hunting {Plugin.HuntMonsters.Value})");
+                yield return new WaitForSeconds(2.5f);   // past the raiser's first 3 s (OnMesh took the other 1 s)
                 Api.Damage(victim, 1000, null);           // killed by "anything": no player
                 yield return Until(() => victim.isEnemyDead, 3f);
                 Check(victim.isEnemyDead, "test 11: one drone is killed");

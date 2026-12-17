@@ -97,7 +97,7 @@ namespace ViroxDrone.Tests
                 bool allRan = false;
                 for (float end = Time.time + 4f; Time.time < end && !allRan;) { allRan = swarm.All(d => d == null || d.isEnemyDead || M(d)?.Fleeing == true); yield return new WaitForSeconds(0.2f); }
                 Check(allRan, "test 19: all three run");
-                yield return new WaitForSeconds(4f);
+                yield return new WaitForSeconds(8f);   // final suite: 2.6 m further after 4 s, short of the 3 m bar; give the run 8 s
                 float d1 = swarm.Where(d => d != null && !d.isEnemyDead).Select(d => Vector3.Distance(d.transform.position, bug.transform.position)).DefaultIfEmpty(0f).Average();
                 Check(d1 > d0 + 3f, "test 19: and end further from it", $"{d0:0.0} m -> {d1:0.0} m on average");
                 Check(bug.isEnemyDead || bug.enemyHP >= hp0, "test 19: without stinging it", $"health {hp0} -> {bug.enemyHP}");

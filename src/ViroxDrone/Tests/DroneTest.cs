@@ -76,6 +76,54 @@ namespace ViroxDrone.Tests
 
             static Vector3 OnNav(Vector3 at) => UnityEngine.AI.NavMesh.SamplePosition(at, out var hit, 6f, UnityEngine.AI.NavMesh.AllAreas) ? hit.position : at;
 
+            /// <summary>Final suite: a spot sampled straight ahead landed 22 m down on another floor, and a drone spawned there was off
+            /// the navmesh ("no navmesh within 10 m") and never moved. This finds a spot on the same floor, dist away, that can be
+            /// walked to from `from` without a long detour; false when there's none.</summary>
+            static bool Beside(Vector3 from, float dist, out Vector3 at)
+            {
+                at = from;
+                if (!UnityEngine.AI.NavMesh.SamplePosition(from, out var start, 2f, UnityEngine.AI.NavMesh.AllAreas)) return false;
+                var path = new UnityEngine.AI.NavMeshPath();
+                for (int i = 0; i < 12; i++)
+                {
+                    var dir = Quaternion.Euler(0f, i * 30f, 0f) * Vector3.forward;
+                    if (!UnityEngine.AI.NavMesh.SamplePosition(start.position + dir * dist, out var hit, 2f, UnityEngine.AI.NavMesh.AllAreas)) continue;
+                    if (Mathf.Abs(hit.position.y - start.position.y) > 1.5f) continue;
+                    if (!UnityEngine.AI.NavMesh.CalculatePath(start.position, hit.position, UnityEngine.AI.NavMesh.AllAreas, path)
+                        || path.status != UnityEngine.AI.NavMeshPathStatus.PathComplete || PathLength(path) > dist * 3f) continue;
+                    at = hit.position; return true;
+                }
+                return false;
+            }
+
+            static float PathLength(UnityEngine.AI.NavMeshPath p)
+            {
+                float l = 0f;
+                for (int i = 1; i < p.corners.Length; i++) l += Vector3.Distance(p.corners[i - 1], p.corners[i]);
+                return l;
+            }
+
+            /// <summary>Checks a test drone stands on the navmesh half a second after spawning; one that doesn't is warped to the
+            /// nearest navmesh and named in a FACT, so a staging problem shows as itself, not as "never went to the body".</summary>
+            IEnumerator OnMesh(MonsterAI d, string what)
+            {
+                yield return new WaitForSeconds(0.5f);
+                if (d == null || d.agent == null || d.agent.isOnNavMesh) yield break;
+                bool warped = UnityEngine.AI.NavMesh.SamplePosition(d.transform.position, out var hit, 10f, UnityEngine.AI.NavMesh.AllAreas) && d.agent.Warp(hit.position);
+                Fact($"{what}: drone #{d.thisEnemyIndex} spawned off the navmesh at {d.transform.position}; {(warped ? "warped to " + hit.position : "no navmesh within 10 m")}");
+                Check(warped, $"{what}: the drone is on the navmesh");
+            }
+
+            /// <summary>Checks a staged body lies near where it was put (the final suite's EC body ended 22 m below); one that
+            /// doesn't is named in a FACT and moved back, so the drone test still runs.</summary>
+            static void StayPut(GrabbableObject g, Vector3 at, string what)
+            {
+                if (g == null || Mathf.Abs(g.transform.position.y - at.y) < 2f) return;
+                Fact($"{what}: the body ended at {g.transform.position}, not near {at}: moved back");
+                var local = g.transform.parent != null ? g.transform.parent.InverseTransformPoint(at) : at;
+                g.transform.position = at; g.targetFloorPosition = local; g.startFallingPosition = local; g.fallTime = 1f; g.hasHitGround = true;
+            }
+
             static MonsterAI Spawn(Vector3 at)
             {
                 var r = RoundManager.Instance.SpawnEnemyGameObject(OnNav(at), 0f, -1, Drone.EnemyType);
@@ -86,7 +134,10 @@ namespace ViroxDrone.Tests
             static bool GoInside()
             {
                 var entrance = RoundManager.FindMainEntrancePosition(true, false);
-                var node = RoundManager.Instance.insideAINodes.Where(n => n != null).OrderBy(n => Vector3.Distance(n.transform.position, entrance)).Skip(3).FirstOrDefault();
+                // final suite: the old pick could stand by a drop, so a spot "4 m ahead" landed on the floor below; now the node
+                // must have same-floor walkable spots 4 and 6 m away
+                var nodes = RoundManager.Instance.insideAINodes.Where(n => n != null).OrderBy(n => Vector3.Distance(n.transform.position, entrance)).Skip(3).ToList();
+                var node = nodes.FirstOrDefault(n => Beside(n.transform.position, 4f, out _) && Beside(n.transform.position, 6f, out _)) ?? nodes.FirstOrDefault();
                 if (node == null) return false;
                 Me.TeleportPlayer(node.transform.position); Me.isInsideFactory = true;
                 return true;
