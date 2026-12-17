@@ -228,7 +228,7 @@ namespace ViroxDrone
         internal static bool Harmless(EnemyAI t)
         {
             string why = null;
-            if (t is MonsterAI m) { if (m.Type != null && m.Type.Damage.Value <= 0) why = "does no damage"; }
+            if (t is MonsterAI m) { if (m.Type != null && m.Type.Spec.Damage <= 0) why = "does no damage"; }
             else
             {
                 string cls = t.GetType().Name;
