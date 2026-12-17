@@ -56,7 +56,7 @@ namespace ViroxDrone.Tests
             static void NoNaturalSpawns()
             {
                 var rm = RoundManager.Instance; if (rm == null) return;
-                rm.currentMaxInsidePower = 0f; rm.currentMaxOutsidePower = 0f; rm.currentMaxDaytimePower = 0f;
+                rm.currentMaxInsidePower = 0f; rm.currentMaxOutsidePower = 0f;
                 rm.currentEnemyPower = 999f; rm.currentOutsideEnemyPower = 999f; rm.currentDaytimeEnemyPower = 999f;
             }
 
