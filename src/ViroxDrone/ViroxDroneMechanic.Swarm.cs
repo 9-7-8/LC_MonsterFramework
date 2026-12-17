@@ -313,8 +313,10 @@ namespace ViroxDrone
             return true;
         }
 
+#if DEBUG
         /// <summary>Tests: no threat scan for a while, so a test can tell the flee on a hit from the twice-a-second scan.</summary>
         internal void HoldThreatScan(float secs) { nextThreatScan = Time.time + secs; threatCache = null; }
+#endif
 
         /// <summary>Owner, on a hit (the user 2026-12-17, "Flee when hit"): hit by something the swarm near it can't beat, the
         /// whole swarm runs at once, without waiting for the next threat scan. A player counts when the drones near it are under
@@ -482,7 +484,7 @@ namespace ViroxDrone
             if (s.stings >= StingsToTell && !t.isEnemyDead && unbeatable.Add(t.enemyType))
             {
                 stingsOn.Remove(t);
-                Plugin.Log.LogInfo($"VD FACT Virox Drones: {t.enemyType.enemyName} took {s.stings} stings without losing health; left alone this round");
+                Plugin.Log.LogInfo($"Virox Drones: {t.enemyType.enemyName} took {s.stings} stings without losing health; left alone this round");
                 killableLogged.Remove(t.enemyType);
                 EndFight();
             }

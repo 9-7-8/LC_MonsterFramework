@@ -18,7 +18,7 @@ builds two more drones from what's inside. Lose a few people and the facility fi
 - Weak: 2 hits to kill, 10 damage a sting, slower than a walking player.
 - Follows only someone it can see, and gives up when it can't. Nothing leads it to the crew.
 - Wanders in and out of the facility through its doors.
-- Turns a dead crew member's body into two more drones (up to 8 alive). Hit it, stun it or pick the body up to stop it.
+- Turns a dead crew member's body into two more drones, with no cap on how many (a `MaxDrones` setting can add one). Hit it, stun it or pick the body up to stop it.
 - Also takes apart bodies other mods leave (Crew Expendable's earlier crews, other mods' body items), and any dead
   monster, or a sellable-bodies mod's body of one (Extermination Crew, Sell Bodies): more drones from a more dangerous
   monster (a snare flea 1, a Nutcracker 3). A dead drone comes back up, one for one.

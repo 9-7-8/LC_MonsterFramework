@@ -1,0 +1,14 @@
+# Changelog
+
+## 0.1.0
+- First pre-release. A weak, glowing drone (2 hits, 10 damage a sting, slower than a walking player) that follows only
+  what it can see and wanders in and out of the facility.
+- Turns bodies into drones: a crew member's body makes two; any dead monster makes more the more dangerous it was (a snare
+  flea 1, a Nutcracker 3); a dead drone comes back one for one. Also takes Crew Expendable's earlier crews, Extermination
+  Crew, Sell Bodies, VELD and Remnants bodies.
+- The swarm: drones follow the oldest drone they can see; no cap on how many (MaxDrones can add one). A swarm too small to
+  win runs, all together, from players and from monsters it can't beat, from any monster that can't be killed, when a
+  fight turns, and at once when one of them is hit. Harmless monsters are ignored. A big enough swarm attacks monsters
+  (only ones that can die right now, with or without mods that change that) and hunts players.
+- A full sound set: idle hum, alert, fleeing, attack, stings, building, death.
+- Settings for all of it, with LethalConfig; Coroner and Extermination Crew support. Needs Monster Framework 0.1.13.
