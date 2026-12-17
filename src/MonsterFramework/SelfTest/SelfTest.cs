@@ -428,7 +428,12 @@ namespace MonsterFramework
                     var p = cam.WorldToViewportPoint(b.center + Vector3.Scale(b.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1)));
                     if (p.z > 0f && p.x >= 0f && p.x <= 1f && p.y >= 0f && p.y <= 1f) inView++;
                 }
-                bool blocked = Physics.Linecast(cam.transform.position, b.center, StartOfRound.Instance.collidersAndRoomMaskAndDefault);
+                // render run 20: six clear views (a flat or low model, its centre at the floor) read "a wall in the way",
+                // because the line hit the monster's own colliders or the floor under it. Only something between the camera
+                // and the box counts: a hit before the line enters the box
+                var from = cam.transform.position; var to = b.center - from;
+                float enter = b.IntersectRay(new Ray(from, to.normalized), out float e) ? Mathf.Max(0f, e) : to.magnitude;
+                bool blocked = enter > 0.05f && Physics.Raycast(from, to.normalized, enter - 0.05f, StartOfRound.Instance.collidersAndRoomMaskAndDefault, QueryTriggerInteraction.Ignore);
                 bool ok = vp.z > 0.3f && Mathf.Abs(vp.x - 0.5f) < 0.2f && Mathf.Abs(vp.y - 0.5f) < 0.2f && inView >= 4 && !blocked;
                 string d = $"centre at ({vp.x:0.00}, {vp.y:0.00}) of the screen, {vp.z:0.0} m away, {inView}/8 corners in view{(blocked ? ", a wall in the way" : "")}";
                 if (asCheck) Check(ok, $"{who}: the picture is aimed at its drawn mesh", d); else Fact($"{who} picture aim: {d}");
