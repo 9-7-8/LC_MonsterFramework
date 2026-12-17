@@ -89,6 +89,7 @@ namespace ViroxDrone
                 if (Time.time >= channelEnd) { channelEnd = -1f; Monster.SendToServer(ConvertAsk, goalCode); }
                 return true;
             }
+            if (LeaderPicksFight()) return true;   // a live monster the swarm can beat comes before the next body (the bodies wait)
             if (goalCode >= 0)
             {
                 if (!Usable(goalCode) || Alive() >= Plugin.MaxDrones.Value) { Release(); return false; }
@@ -328,8 +329,7 @@ namespace ViroxDrone
             door = null;
             if (other == null || other.entrancePoint == null) return false;
             Monster.SendToAll(WentThroughDoor, other.entranceId * 2 + (other.isEntranceToBuilding ? 1 : 0));
-            Monster.StartSearch(Monster.transform.position);
-            return true;
+            return true;   // the search restarts on arrival (ArriveThroughDoor), among the new side's nodes
         }
 
         /// <summary>Every computer: the drone comes out of the matching door on the other side.</summary>
@@ -345,6 +345,12 @@ namespace ViroxDrone
             Monster.serverPosition = at;
             Monster.transform.position = at;
             if (Monster.IsOwner && Monster.agent != null && Monster.agent.enabled) Monster.agent.Warp(at);
+            // run 2: the search was started before the move, among the old side's nodes, so outside it stood at the door
+            if (Monster.IsOwner)
+            {
+                if (Monster.currentSearch != null && Monster.currentSearch.inProgress) Monster.StopSearch(Monster.currentSearch, true);
+                Monster.StartSearch(at);
+            }
             // the door creaks on both sides, as when the Masked or a player uses it
             DoorSound(d);
             DoorSound(Object.FindObjectsOfType<EntranceTeleport>().FirstOrDefault(e => e != null && e.entranceId == id && e.isEntranceToBuilding != toBuildingSide));

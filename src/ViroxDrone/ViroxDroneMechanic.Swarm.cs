@@ -31,6 +31,7 @@ namespace ViroxDrone
         MonsterAI following;
         float nextChirp;
         static readonly HashSet<EnemyAI> loggedFights = new HashSet<EnemyAI>();
+        static readonly HashSet<EnemyAI> loggedTooFew = new HashSet<EnemyAI>();
 
         /// <summary>For the tests and the log: is it running from a player now, and what is it fighting.</summary>
         internal bool Fleeing => fleeing;
@@ -172,7 +173,11 @@ namespace ViroxDrone
                 if (!Fightable(t) || t.isOutside != Monster.isOutside) continue;
                 float d = Vector3.Distance(t.transform.position, Monster.transform.position);
                 if (d > Plugin.SwarmSight.Value || d >= bestD || !Sees(t.transform.position, Plugin.SwarmSight.Value)) continue;
-                if (here < Needed(t)) continue;
+                if (here < Needed(t))
+                {
+                    if (loggedTooFew.Add(t)) Plugin.Log.LogInfo($"Virox Drones leave a {t.enemyType.enemyName} alone: {here} near, {Needed(t)} needed");
+                    continue;
+                }
                 best = t; bestD = d;
             }
             return best;
@@ -227,17 +232,24 @@ namespace ViroxDrone
 
         // ---------------- after bodies ----------------
         /// <summary>Owner, with no body to go for: a leader picks a fight; a follower follows. True when it has decided.</summary>
+        /// <summary>Owner: the leader looks for a monster to fight once a second (run 2: this came after the body search, and
+        /// the drones the Hoarding bug killed left bodies, so the swarm went for them and never fought).</summary>
+        bool LeaderPicksFight()
+        {
+            if (!Plugin.HuntMonsters.Value || Time.time < nextHuntLook) return false;
+            nextHuntLook = Time.time + 1f;
+            if (Leader() != Monster) return false;
+            var t = PickMonster();
+            if (t == null) return false;
+            StartFight(t); Fight();
+            return true;
+        }
+
         bool SwarmAfter()
         {
             var leader = Leader();
             if (leader == Monster)
             {
-                if (Plugin.HuntMonsters.Value && Time.time >= nextHuntLook)
-                {
-                    nextHuntLook = Time.time + 1f;
-                    var t = PickMonster();
-                    if (t != null) { StartFight(t); Fight(); return true; }
-                }
                 following = null;
                 if (Monster.currentBehaviourStateIndex == 0 && door == null && (Monster.currentSearch == null || !Monster.currentSearch.inProgress)) Monster.StartSearch(Monster.transform.position);
                 return false;   // it leads: roams and wanders as before
