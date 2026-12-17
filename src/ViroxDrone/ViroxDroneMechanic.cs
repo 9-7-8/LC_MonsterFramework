@@ -126,6 +126,7 @@ namespace ViroxDrone
             if (Time.time - bornAt > 3f && HasRoom())
             {
                 int code = FindBody();
+                if (code >= 0 && NearDanger(BodyPos(code))) code = -1;   // not a body by what the swarm just ran from
                 if (code >= 0)
                 {
                     goalCode = code; claimed[code] = Monster;
@@ -313,6 +314,7 @@ namespace ViroxDrone
         public override void OnHurt(int damage, PlayerControllerB by)
         {
             if (Monster.IsOwner && channelEnd > 0f) StopChannel();   // a hit breaks its concentration; it comes back later
+            FleeOnHit(by);
         }
 
         // ---------------- going in and out of the facility ----------------

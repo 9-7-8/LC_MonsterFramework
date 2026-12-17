@@ -28,6 +28,10 @@ namespace ViroxDrone
         EnemyAI fightTarget; float nextSting, nextHuntLook, nextCall;
         Vector3 rallyTo; float rallyUntil;
         bool fleeing; Vector3 fleeTo, fleeFrom; float nextFleePick, fleeUntil;
+        // run nav-2: once a stunned Nutcracker was out of sight the 5 s flee ended and they went back to the body beside it;
+        // now where they ran from stays a danger for 15 s: they keep running while within SwarmSight of it and leave bodies there alone
+        Vector3 dangerAt; float dangerUntil;
+        bool NearDanger(Vector3 at) => Time.time < dangerUntil && Vector3.Distance(at, dangerAt) < Plugin.SwarmSight.Value;
         bool forceDoor, hunting;
         MonsterAI following;
         float nextChirp;
@@ -166,7 +170,7 @@ namespace ViroxDrone
             }
             // run 4: once it lost sight of the player it stopped running and roamed straight back (6.8 m -> 4.5 m); it keeps
             // running a few seconds after
-            if (fleeing && Time.time < fleeUntil && (Plugin.FleeFromPlayers.Value || Plugin.FleeFromMonsters.Value)) { FleeStep(); return true; }
+            if (fleeing && (Time.time < fleeUntil || NearDanger(Monster.transform.position)) && (Plugin.FleeFromPlayers.Value || Plugin.FleeFromMonsters.Value)) { FleeStep(); return true; }
             fleeing = false; hunting = false;
             if (Time.time < rallyUntil && !BusyWithBody)   // a rally call doesn't pull a drone off a body
             {
@@ -266,7 +270,7 @@ namespace ViroxDrone
         void Flee(Vector3 from)
         {
             if (!fleeing) { Monster.PlaySound("flee"); nextFleePick = 0f; }   // high and wavering: scared
-            fleeing = true; fleeFrom = from; fleeUntil = Time.time + 5f;
+            fleeing = true; fleeFrom = from; fleeUntil = Time.time + 5f; dangerAt = from; dangerUntil = Time.time + 15f;
             if (channelEnd > 0f) StopChannel();
             if (goalCode >= 0) Release();
             FleeStep();
@@ -292,8 +296,10 @@ namespace ViroxDrone
                                                    && PathStaysAway(path, mine));
                 if (fleeTo == Vector3.zero)
                 {
+                    // run nav-2: the farthest node can lie across the map, past what it runs from; only if the way stays away
                     var node = Monster.ChooseFarthestNodeFromPosition(fleeFrom);
-                    fleeTo = node != null ? node.position : me + dir * 8f;
+                    if (node != null && Monster.agent != null && Monster.agent.CalculatePath(node.position, path) && PathStaysAway(path, mine)) fleeTo = node.position;
+                    else fleeTo = NavMesh.SamplePosition(me + dir * 8f, out var hit, 4f, NavMesh.AllAreas) ? hit.position : me + dir * 8f;
                 }
             }
             Monster.movingTowardsTargetPlayer = false;
@@ -305,6 +311,43 @@ namespace ViroxDrone
         {
             foreach (var c in path.corners) if (Vector3.Distance(c, fleeFrom) < mine - 2f) return false;
             return true;
+        }
+
+        /// <summary>Tests: no threat scan for a while, so a test can tell the flee on a hit from the twice-a-second scan.</summary>
+        internal void HoldThreatScan(float secs) { nextThreatScan = Time.time + secs; threatCache = null; }
+
+        /// <summary>Owner, on a hit (the user 2026-12-17, "Flee when hit"): hit by something the swarm near it can't beat, the
+        /// whole swarm runs at once, without waiting for the next threat scan. A player counts when the drones near it are under
+        /// the hunt threshold; a monster's hit doesn't name the monster, so it's the nearest one that could have done it (not a
+        /// drone, not harmless, inside or outside with it).</summary>
+        void FleeOnHit(PlayerControllerB by)
+        {
+            if (!Monster.IsOwner || Monster.isEnemyDead) return;
+            var me = Monster.transform.position;
+            if (by != null)
+            {
+                if (!Plugin.FleeFromPlayers.Value) return;
+                int need = Plugin.SwarmToHuntPlayers.Value * Mathf.Max(1, PlayersNear(by.transform.position, 8f));
+                if (DronesNear(me, Plugin.SwarmRange.Value) >= need) return;
+                SwarmFlee(by.transform.position);
+                return;
+            }
+            if (!Plugin.FleeFromMonsters.Value) return;
+            var rm = RoundManager.Instance; if (rm == null) return;
+            EnemyAI hitter = null; float best = 30f;
+            foreach (var t in rm.SpawnedEnemies)
+            {
+                if (t == null || t.isEnemyDead || t.enemyType == null || Bodies.IsDrone(t) || t.isOutside != Monster.isOutside || t.transform.position.y < -5000f) continue;
+                float d = Vector3.Distance(t.transform.position, me);
+                if (d < best && !Harmless(t)) { best = d; hitter = t; }
+            }
+            if (hitter == null) return;
+            bool killable = Killable(hitter, out _);
+            int here = DronesNear(me, Plugin.FightCallRange.Value);
+            if (killable && here >= Needed(hitter)) return;
+            LogFlee(hitter, (killable ? $"{here} near, {Needed(hitter)} needed" : "it can't be killed") + ", on a hit");
+            if (fightTarget != null) EndFight();
+            SwarmFlee(hitter.transform.position);
         }
 
         // ---------------- fights ----------------

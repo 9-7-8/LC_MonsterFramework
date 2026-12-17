@@ -111,6 +111,31 @@ namespace ViroxDrone.Tests
                 yield return new WaitForSeconds(Bodies.SwapDelay + 1.5f);
                 ClearDroneBodies();
 
+                // d. a hit (the user 2026-12-17, "Flee when hit"): with the threat scan held, a hit on one drone from a Nutcracker the
+                // three can't beat sends all three running within 0.3 s
+                var hitSwarm = new System.Collections.Generic.List<MonsterAI>();
+                yield return SpawnSwarm(spot, 3, 2f, hitSwarm);
+                yield return new WaitForSeconds(1f);
+                foreach (var d in hitSwarm) M(d)?.HoldThreatScan(6f);
+                if (!Beside(spot, 12f, out var nutAt2)) nutAt2 = spot + Vector3.forward * 12f;
+                var nut2 = SpawnGame("Nutcracker", nutAt2);
+                yield return new WaitForSeconds(0.3f);   // its Start puts it on the spawned list
+                if (nut2 != null) nut2.SetEnemyStunned(true, 4f);
+                bool noneYet = hitSwarm.All(d => d == null || M(d)?.Fleeing != true);
+                Check(nut2 != null && noneYet, "test 19d: a Nutcracker 12 m off, none running yet (scan held)");
+                if (nut2 != null && hitSwarm[0] != null)
+                {
+                    float th = Time.time;
+                    hitSwarm[0].HitEnemyOnLocalClient(1, Vector3.zero, null, false, -1);   // no player: a monster's hit
+                    bool ranAll = false;
+                    while (Time.time < th + 0.3f && !(ranAll = hitSwarm.All(d => d == null || d.isEnemyDead || M(d)?.Fleeing == true))) yield return null;
+                    Check(ranAll, "test 19d: a hit sends all three running", $"{hitSwarm.Count(d => d != null && M(d)?.Fleeing == true)} of 3 in {Time.time - th:0.00} s");
+                }
+                Remove(nut2);
+                KillDrones();
+                yield return new WaitForSeconds(Bodies.SwapDelay + 1.5f);
+                ClearDroneBodies();
+
                 // b. eight drones, more than enough, but the monster can't be killed: they still run
                 var big = new System.Collections.Generic.List<MonsterAI>();
                 yield return SpawnSwarm(spot, 8, 2.5f, big);
