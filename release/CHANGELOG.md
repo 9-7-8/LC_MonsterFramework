@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.14
+- New hunt style Neutral: leaves everyone alone and never goes after prey until something hurts it, then goes after
+  whoever did (the latest attacker). Other monsters don't hunt it. Made for the Goss Whale.
+- New mechanic hook OnExplosion(distance): the game's blast code hurt the monster (landmine, Old Bird missile, Easter
+  egg); the game doesn't say who caused it. MonsterAI.LastExplosionFrame tells a mechanic the game's own blast code ran.
+- New MonsterAI.Provoke(player): a mechanic makes its monster go after a player now (owner only).
+- new_monster.py: --style Neutral.
+
 ## 0.1.13
 - Prey: a hunter within reach (1.2 m plus both monsters' radii, 2.5 m of height) hits its prey every PreyHitEvery on the
   prey's owner, not only when their colliders touch (a Thumper next to a hovering monster never hurt it).
