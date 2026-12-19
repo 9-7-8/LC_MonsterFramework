@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.15
+- First spawn no longer freezes the game (2026-12-18: the first Virox Drone froze it for 3 and 11 s). While the ship lands,
+  each monster type gets its glow check done and its model drawn once out of sight, so the game has its shader versions
+  ready before the monster can appear. Setting General / WarmUpWhileLanding (on). Each computer does its own.
+- The first spawn of each type logs how long its Start took and the slowest of the next 3 frames, so a remaining stall shows.
+
 ## 0.1.14
 - New hunt style Neutral: leaves everyone alone and never goes after prey until something hurts it, then goes after
   whoever did (the latest attacker). Other monsters don't hunt it. Made for the Goss Whale.

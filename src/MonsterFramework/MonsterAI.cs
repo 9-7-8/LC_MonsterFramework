@@ -42,23 +42,30 @@ namespace MonsterFramework
         public override void Start()
         {
             // Unity copies only serialized fields into a spawned copy, so the type is found by the game's own EnemyType
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            long glowMs = 0, mechanicMs = 0;
             Type = MonsterType.All.FirstOrDefault(t => t.EnemyType == enemyType);
             if (Type != null) enemyHP = Type.Health.Value;
             MaxHealth = enemyHP;
             base.Start();
             Motion = gameObject.AddComponent<Motion>();
             Motion.Init(this, transform.Find("Visual"));
+            long mark = timer.ElapsedMilliseconds;
             try { Look.FirstSpawn(this); } catch (Exception x) { Plugin.Log.LogWarning($"{Type?.Name}'s glow check: {x.Message}"); }
+            glowMs = timer.ElapsedMilliseconds - mark;
             if (Type?.Spec.Mechanic != null)
             {
+                mark = timer.ElapsedMilliseconds;
                 try { Mechanic = (MonsterMechanic)Activator.CreateInstance(Type.Spec.Mechanic); Mechanic.Monster = this; Mechanic.OnSpawn(); }
                 catch (Exception x) { Plugin.Log.LogError($"{Type.Name}'s mechanic failed to start: {x}"); Mechanic = null; }
+                mechanicMs = timer.ElapsedMilliseconds - mark;
             }
             if (IsOwner) StartSearch(transform.position);
             ScheduleIdle();
             StartMoveLoop();
             if (Type != null && Type.Spec.Prey) Prey.Add(this);
             Api.RaiseSpawned(this);
+            try { Warmup.FirstSpawnTimed(Type, timer.ElapsedMilliseconds, glowMs, mechanicMs); } catch (Exception) { }
         }
 
         float Speed(bool chasing) => (chasing ? Type?.Spec.ChaseSpeed ?? 6f : Type?.Spec.Speed ?? 3.5f) * (Type?.Speed.Value ?? 1f) * SpeedBoost;
