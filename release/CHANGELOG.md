@@ -4,6 +4,8 @@
 - Moves like a person: the framework's Walk gait (0.1.16) from human gait data replaces the old step bob and sway: a
   stride that fits its speed and leg length, the body rising and falling twice a stride, a small side sway, leaning into
   speeding up and into turns, and its legs and arms swinging through measured joint angles. Needs Monster Framework 0.1.16.
+- Walks on the floor: new setting Looks / FloatHeight = 0 (the old HoverHeight 0.5 line is no longer read). It still
+  rises while working on a body; above 0 it floats as before, legs still moving.
 
 ## 0.1.0
 - First pre-release. A weak, glowing drone (2 hits, 10 damage a sting, slower than a walking player) that follows only

@@ -38,7 +38,7 @@ Resurrection: `MaxDrones` (0 = no cap; the swarm is the point), `DronesPerBody` 
 `ConvertTime` (4 s). Swarm: `FollowOthers` (on), `SwarmSight` (20 m), `SwarmRange` (15 m), `FleeFromPlayers` (on), `SwarmToHuntPlayers` (5, per player when players stand together), `FleeFromMonsters` (on: the whole swarm runs from a monster it isn't enough to kill, from any monster that can't be killed, and when a fight turns; harmless ones are ignored: Roaming locusts, Manticoils, a baby Maneater, a calm Hoarding bug, framework monsters that do no damage),
 `HuntMonsters` (on), `FightBase` (1) and `FightPerDanger` (2): drones needed to attack a monster, `FightCallRange` (30 m),
 `MonsterSting` (1). Drones only take on monsters that can die right now, asked live each time: the game's own "can die", Everything Can Die (Alternative)'s per-monster switch, Extermination Crew's "every monster killable", framework monsters' own setting; a monster whose health doesn't drop after 8 stings (a mod blocking damage) is left alone for the round. Wandering: `LeaveFacility` (on), `DoorChance` (0.35), `OtherMonstersHunt` (on, restart). Looks:
-`HoverHeight`, `GlowStrength`, `GlowLight`, `LightBrightness`. Monster Framework adds health, damage, speed, spawns and
+`FloatHeight` (0: walks on the floor), `GlowStrength`, `GlowLight`, `LightBrightness`. Monster Framework adds health, damage, speed, spawns and
 volume. The host's settings count.
 
 ## How it works

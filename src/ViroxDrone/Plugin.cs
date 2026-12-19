@@ -57,7 +57,8 @@ namespace ViroxDrone
             LeaveFacility = Config.Bind("Wandering", "LeaveFacility", true, "Drones wander in and out of the facility through its doors, like the Masked. Nothing leads them toward the crew. The host's setting counts.");
             DoorChance = Config.Bind("Wandering", "DoorChance", 0.35f, new ConfigDescription("Every one to two and a half minutes of roaming, the chance a drone heads for the nearest door and goes through.", new AcceptableValueRange<float>(0f, 1f)));
             OtherMonstersHunt = Config.Bind("Wandering", "OtherMonstersHunt", true, "Other monsters hunt drones the way they hunt players (they're often killed off this way). Needs a restart; everyone should use the same setting.");
-            HoverHeight = Config.Bind("Looks", "HoverHeight", 0.5f, new ConfigDescription("How high the drone floats above the floor, in metres.", new AcceptableValueRange<float>(0f, 2f)));
+            // 0.1.1, her choice 2026-12-19: it walks on the floor now (the framework's Walk gait). A new key, so saved 0.5s don't keep it floating
+            HoverHeight = Config.Bind("Looks", "FloatHeight", 0f, new ConfigDescription("How high the drone floats above the floor, in metres. 0 = it walks on the floor; above 0 it floats with a slow bob, still moving its legs.", new AcceptableValueRange<float>(0f, 2f)));
             GlowStrength = Config.Bind("Looks", "GlowStrength", 1f, new ConfigDescription("How strongly the drone glows, times the glow built into the model.", new AcceptableValueRange<float>(0f, 10f)));
             GlowLight = Config.Bind("Looks", "GlowLight", true, "The drone lights up what's around it (a small light, no shadows). Turn off if many drones slow the game.");
             LightLumens = Config.Bind("Looks", "LightBrightness", 60f, new ConfigDescription("How bright that light is, in lumens.", new AcceptableValueRange<float>(0f, 600f)));

@@ -445,7 +445,8 @@ namespace ViroxDrone
             float now = Time.time;
             if (model != null)
             {
-                float lift = Plugin.HoverHeight.Value + Mathf.Sin(now * 2.1f + phase) * 0.08f;
+                float hover = Plugin.HoverHeight.Value;
+                float lift = hover + (hover > 0.05f ? Mathf.Sin(now * 2.1f + phase) * 0.08f : 0f);   // on the floor the walk gives the bob
                 if (channelPlayer >= 0) lift += 0.6f * Mathf.Clamp01((now - channelStarted) / 0.8f);
                 model.localPosition = modelRest + Vector3.up * lift;
             }
