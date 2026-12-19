@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.17
+- New gait, Gait.Shuffle: a short, hunched, alien shuffle from the owner's own movement spec. Knees bent and feet
+  dragged 3 cm off the ground on a stuttering rhythm that never repeats; the body dips, sways, twists to the planted foot
+  and limps; the back is curled to about 60° with a wave rippling up it; the head loops, sniffs each step, scans with a
+  snap when it has no target and every 4 to 6 s tilts and freezes to listen; arms swing half in step, fingers ripple;
+  and a proboscis chain (bones named tube, trunk or proboscis) lags the head's moves, wobbles, whips and pulses as if
+  swallowing, its far end kept loosely in place. Every bend's direction is tested on the rig at spawn. Log line:
+  "<name>'s shuffle: height …; spine … curled N° more …; legs …; proboscis … pinned to …".
+- The head's look at its target no longer builds up with what a gait adds to the head that frame.
+- A hip bone named "ThighBase" is no longer taken for the thigh.
+
 ## 0.1.16
 - New MonsterSpec.Gait: how the framework moves the body. Classic (the default) is the old motion, unchanged. Walk is
   two legs from human gait data: stride from speed and leg length (Alexander's Froude scaling), the body's rise and fall

@@ -19,6 +19,8 @@ namespace MonsterFramework
         float height = 1.8f;
         Gait gait;
         Limbs.Rig rig;
+        Shuffle shuffle;
+        Quaternion lookRot; bool lookSet;
         float stride, accel, prevSpeed, leanF, leanS, tiltF, tiltS, tiltFv, tiltSv;
         static readonly HashSet<MonsterType> rigLogged = new HashSet<MonsterType>();
         static readonly string[] HeadNames = { "head", "skull", "neck" };
@@ -43,6 +45,19 @@ namespace MonsterFramework
                         Plugin.Log.LogInfo($"{ai.Type.Name}'s walk: height {height:0.00} m, leg {LegLength:0.00} m; {rig.Describe()}" + (rig.Legs ? "" : " (no leg pair found: only the body moves)"));
                 }
                 catch (System.Exception x) { Plugin.Log.LogWarning($"{ai.Type?.Name}: leg and arm bones couldn't be read, only the body moves: {x.Message}"); rig = null; }
+            }
+            else if (gait == Gait.Shuffle)
+            {
+                try
+                {
+                    rig = Limbs.Find(visual);
+                    for (int s = 0; s < 2; s++) rig.ArmRest[s] = Limbs.LowerArm(rig.Arm[s], rig.ArmRest[s], visual);
+                    for (int s = 0; s < 2; s++) if (rig.Arm[s] != null) rig.Arm[s].localRotation = rig.ArmRest[s];
+                    shuffle = new Shuffle();
+                    string what = shuffle.Init(transform, visual, height, head, rig);
+                    if (ai.Type != null && rigLogged.Add(ai.Type)) Plugin.Log.LogInfo($"{ai.Type.Name}'s shuffle: height {height:0.00} m; {what}");
+                }
+                catch (System.Exception x) { Plugin.Log.LogWarning($"{ai.Type?.Name}: its shuffle couldn't be set up, it uses the plain walk: {x}"); shuffle = null; gait = Gait.Walk; rig = null; }
             }
         }
 
@@ -100,6 +115,7 @@ namespace MonsterFramework
                 case Gait.Walk: WalkBody(dt, out pos, out rot, out scale); break;
                 case Gait.Swim: SwimBody(dt, out pos, out rot, out scale); break;
                 case Gait.Hover: HoverBody(dt, out pos, out rot, out scale); break;
+                case Gait.Shuffle when shuffle != null: shuffle.Body(dt, speed, turn, accel, out pos, out rot, out scale); break;
                 default: ClassicBody(dt, out pos, out rot, out scale); break;
             }
 
@@ -126,8 +142,12 @@ namespace MonsterFramework
                         want = Quaternion.RotateTowards(headRest, look, 35f);
                     }
                 }
-                head.localRotation = Quaternion.Slerp(head.localRotation, want, 6f * dt);
+                // 0.1.17: the look is kept apart from what a gait adds to the head this frame, so it doesn't build up
+                if (!lookSet) { lookRot = head.localRotation; lookSet = true; }
+                lookRot = Quaternion.Slerp(lookRot, want, 6f * dt);
+                head.localRotation = lookRot;
             }
+            if (shuffle != null) shuffle.HeadAndTube(dt, ai.Target != null);
         }
 
         void ClassicBody(float dt, out Vector3 pos, out Quaternion rot, out Vector3 scale)

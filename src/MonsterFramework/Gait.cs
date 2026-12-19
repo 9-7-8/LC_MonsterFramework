@@ -20,6 +20,11 @@ namespace MonsterFramework
         /// <summary>Something that hovers: no steps, tilted into speeding up, slowing down and turning like a hovering
         /// machine, with a slightly springy settle.</summary>
         Hover,
+        /// <summary>A short, hunched, alien shuffle (0.1.17): knees bent, feet dragged 3 cm off the ground, a stuttering
+        /// rhythm, a wave up the curled back, a head that loops, sniffs, scans and freezes to listen, half-coordinated arms,
+        /// rippling fingers, and a proboscis chain (bones named tube, trunk or proboscis) that lags, wobbles and pulses
+        /// (<see cref="Shuffle"/>).</summary>
+        Shuffle,
     }
 
     /// <summary>The maths behind <see cref="Gait.Walk"/>, <see cref="Gait.Swim"/> and <see cref="Gait.Hover"/>. Sources:
@@ -119,7 +124,7 @@ namespace MonsterFramework
             }
             for (int s = 0; s < 2; s++)
             {
-                rig.Thigh[s] = Pick(s, new[] { "thigh", "upleg", "upperleg", "upper_leg", "leg_upper", "upper leg", "hip" }, new[] { "twist" })
+                rig.Thigh[s] = Pick(s, new[] { "thigh", "upleg", "upperleg", "upper_leg", "leg_upper", "upper leg", "hip" }, new[] { "twist", "base" })
                                ?? Pick(s, new[] { "leg" }, new[] { "lower", "low", "shin", "calf", "fore", "twist", "foot" });
                 rig.Shin[s] = Pick(s, new[] { "shin", "calf", "lowerleg", "lower_leg", "leg_lower", "lower leg", "knee", "lowleg" }, new[] { "twist" })
                               ?? (rig.Thigh[s] != null && rig.Thigh[s].childCount > 0 ? rig.Thigh[s].GetChild(0) : null);

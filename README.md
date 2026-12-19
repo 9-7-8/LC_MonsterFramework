@@ -38,7 +38,7 @@ turns it around by itself; `ModelTurn` turns it by hand.
 
 ### Gait (0.1.16)
 
-`Gait` picks how the body moves: `Classic` (default, the first motion: a bob every step, a sway, a lean), `Walk` (two legs, from human gait data: Froude-scaled stride, the body rising and falling twice a stride, side sway, lean into acceleration and turns, and leg and arm bones swung through measured joint angles when the rig has them, found by name: thigh/upleg, shin/calf, foot, upperarm, forearm, with .L/.R, _l/_r or Left/Right), `Swim` (no steps; banks into turns) or `Hover` (tilts into acceleration and turns, springy settle). The sources are in `Gait.cs`.
+`Gait` picks how the body moves: `Classic` (default, the first motion: a bob every step, a sway, a lean), `Walk` (two legs, from human gait data: Froude-scaled stride, the body rising and falling twice a stride, side sway, lean into acceleration and turns, and leg and arm bones swung through measured joint angles when the rig has them, found by name: thigh/upleg, shin/calf, foot, upperarm, forearm, with .L/.R, _l/_r or Left/Right), `Swim` (no steps; banks into turns) or `Hover` (tilts into acceleration and turns, springy settle), or `Shuffle` (0.1.17: a short, hunched, alien shuffle with a rippling back, a looping, scanning, listening head, half-coordinated arms, rippling fingers and a lagging, pulsing proboscis chain of bones named tube/trunk/proboscis). The sources are in `Gait.cs` and `Shuffle.cs`.
 
 ### The spec
 
