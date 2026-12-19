@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.18
+- Loads faster in big packs. Looking up other mods' types no longer searches every type of every loaded mod each time.
+
 ## 0.1.17
 - New gait, Gait.Shuffle: a short, hunched, alien shuffle from the owner's own movement spec. Knees bent and feet
   dragged 3 cm off the ground on a stuttering rhythm that never repeats; the body dips, sways, twists to the planted foot

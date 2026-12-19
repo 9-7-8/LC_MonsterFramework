@@ -42,7 +42,7 @@ namespace MonsterFramework
             int patched = 0;
             foreach (var name in hunters)
             {
-                var t = AccessTools.TypeByName(name);
+                var t = TypeFinder.Find(name);
                 if (t == null || !typeof(EnemyAI).IsAssignableFrom(t) || typeof(MonsterAI).IsAssignableFrom(t)) { Plugin.Log.LogInfo($"Prey hunters: no monster class called {name} here"); continue; }
                 var m = AccessTools.DeclaredMethod(t, "DoAIInterval");
                 if (m == null) { Plugin.Log.LogInfo($"Prey hunters: {name} has no DoAIInterval of its own, so it can't be steered"); continue; }
