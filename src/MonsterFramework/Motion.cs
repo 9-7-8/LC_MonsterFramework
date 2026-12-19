@@ -17,6 +17,10 @@ namespace MonsterFramework
         Vector3 lastPos; float lastYaw, speed, turn, phase;
         float lungeAt = -10f, flinchAt = -10f, deadAt = -1f;
         float height = 1.8f;
+        Gait gait;
+        Limbs.Rig rig;
+        float stride, accel, prevSpeed, leanF, leanS, tiltF, tiltS, tiltFv, tiltSv;
+        static readonly HashSet<MonsterType> rigLogged = new HashSet<MonsterType>();
         static readonly string[] HeadNames = { "head", "skull", "neck" };
 
         internal void Init(MonsterAI m, Transform v)
@@ -28,7 +32,21 @@ namespace MonsterFramework
             if (size.y > 0.1f) height = size.y;
             head = FindHead(visual);
             if (head != null) headRest = head.localRotation;
+            gait = ai.Type?.Spec.Gait ?? Gait.Classic;
+            if (gait == Gait.Walk)
+            {
+                try
+                {
+                    rig = Limbs.Find(visual);
+                    for (int s = 0; s < 2; s++) rig.ArmRest[s] = Limbs.LowerArm(rig.Arm[s], rig.ArmRest[s], visual);
+                    if (ai.Type != null && rigLogged.Add(ai.Type))
+                        Plugin.Log.LogInfo($"{ai.Type.Name}'s walk: height {height:0.00} m, leg {LegLength:0.00} m; {rig.Describe()}" + (rig.Legs ? "" : " (no leg pair found: only the body moves)"));
+                }
+                catch (System.Exception x) { Plugin.Log.LogWarning($"{ai.Type?.Name}: leg and arm bones couldn't be read, only the body moves: {x.Message}"); rig = null; }
+            }
         }
+
+        float LegLength => 0.53f * height;
 
         /// <summary>The model's head bone: the first named like "head", else "skull", else "neck"; a bone that moves vertices
         /// first (a rig's mechanism bones, MCH-HEAD in Rigify, sit away from the head: render run 10, the hell demon).</summary>
@@ -74,19 +92,16 @@ namespace MonsterFramework
 
             if (deadAt >= 0f) { Dead(); return; }
 
-            // stride: a step every ~0.6 body heights
-            float stride = Mathf.Max(0.4f, height * 0.6f);
-            phase += speed / stride * Mathf.PI * dt;
-            float moving = Mathf.Clamp01(speed / 3f);
-            float bob = Mathf.Abs(Mathf.Sin(phase)) * 0.06f * height * moving;
-            float sway = Mathf.Sin(phase) * 4f * moving;
-            float breathe = 1f + Mathf.Sin(Time.time * 2.2f) * 0.015f * (1f - moving);
-            float lean = Mathf.Clamp(speed * 2.2f, 0f, 14f);
-            float roll = Mathf.Clamp(-turn * 0.05f, -12f, 12f) + sway;
-
-            var pos = new Vector3(0f, bob, 0f);
-            var rot = Quaternion.Euler(lean, 0f, roll);
-            var scale = new Vector3(1f, breathe, 1f);
+            accel = Mathf.Lerp(accel, (speed - prevSpeed) / dt, 4f * dt);
+            prevSpeed = speed;
+            Vector3 pos; Quaternion rot; Vector3 scale;
+            switch (gait)
+            {
+                case Gait.Walk: WalkBody(dt, out pos, out rot, out scale); break;
+                case Gait.Swim: SwimBody(dt, out pos, out rot, out scale); break;
+                case Gait.Hover: HoverBody(dt, out pos, out rot, out scale); break;
+                default: ClassicBody(dt, out pos, out rot, out scale); break;
+            }
 
             float l = Time.time - lungeAt;
             if (l < 0.4f) { float k = Mathf.Sin(l / 0.4f * Mathf.PI); pos += Vector3.forward * 0.35f * k; rot *= Quaternion.Euler(18f * k, 0f, 0f); }
@@ -113,6 +128,96 @@ namespace MonsterFramework
                 }
                 head.localRotation = Quaternion.Slerp(head.localRotation, want, 6f * dt);
             }
+        }
+
+        void ClassicBody(float dt, out Vector3 pos, out Quaternion rot, out Vector3 scale)
+        {
+            // stride: a step every ~0.6 body heights
+            float stride = Mathf.Max(0.4f, height * 0.6f);
+            phase += speed / stride * Mathf.PI * dt;
+            float moving = Mathf.Clamp01(speed / 3f);
+            float bob = Mathf.Abs(Mathf.Sin(phase)) * 0.06f * height * moving;
+            float sway = Mathf.Sin(phase) * 4f * moving;
+            float breathe = 1f + Mathf.Sin(Time.time * 2.2f) * 0.015f * (1f - moving);
+            float lean = Mathf.Clamp(speed * 2.2f, 0f, 14f);
+            float roll = Mathf.Clamp(-turn * 0.05f, -12f, 12f) + sway;
+            pos = new Vector3(0f, bob, 0f);
+            rot = Quaternion.Euler(lean, 0f, roll);
+            scale = new Vector3(1f, breathe, 1f);
+        }
+
+        /// <summary>Two legs, from human gait data (see <see cref="Limbs"/> for the sources).</summary>
+        void WalkBody(float dt, out Vector3 pos, out Quaternion rot, out Vector3 scale)
+        {
+            float leg = Mathf.Max(0.2f, LegLength);
+            float fr = speed * speed / (Limbs.G * leg);                        // Froude number
+            float run = Mathf.Clamp01((fr - 0.4f) / 0.3f);                     // walk-to-run change near Fr 0.5
+            float moving = Mathf.Clamp01(speed / 0.3f);
+            stride = Mathf.Max(0.3f * leg, 2.3f * Mathf.Pow(Mathf.Max(fr, 1e-4f), 0.3f) * leg);   // a full cycle, two steps
+            phase = Limbs.Wrapped(phase + speed / stride * dt);                // stride fraction from the left heel strike
+            // rise and fall twice a stride: walking highest at mid-stance, running lowest (inverted pendulum vs spring)
+            float upDown = Mathf.Lerp(0.025f * height * Mathf.Clamp(fr / 0.25f, 0.3f, 1.5f), 0.05f * height, run);
+            float c2 = Mathf.Cos(4f * Mathf.PI * phase);
+            float bob = 0.5f * upDown * Mathf.Lerp(-c2, c2, run) * moving;
+            // side sway over each stance leg, once a stride, less at speed
+            float side = 0.5f * 0.02f * height * Mathf.Clamp(1f - fr, 0.3f, 1f) * Mathf.Sin(2f * Mathf.PI * phase) * moving * (1f - run);
+            // lean: forward into speeding up (atan a/g), a little more when running; into turns (atan v·ω/g)
+            float wantF = Mathf.Atan(Mathf.Clamp(accel, -6f, 6f) / Limbs.G) * Mathf.Rad2Deg + Mathf.Lerp(2f, 8f, run) * moving;
+            float wantS = -Mathf.Atan(speed * turn * Mathf.Deg2Rad / Limbs.G) * Mathf.Rad2Deg;
+            leanF = Mathf.Lerp(leanF, Mathf.Clamp(wantF, -10f, 20f), 5f * dt);
+            leanS = Mathf.Lerp(leanS, Mathf.Clamp(wantS, -20f, 20f), 5f * dt);
+            float breathe = 1f + Mathf.Sin(Time.time * 1.6f) * 0.012f * (1f - moving);
+            pos = new Vector3(side, bob, 0f);
+            rot = Quaternion.Euler(leanF, 0f, leanS + 1.5f * Mathf.Sin(2f * Mathf.PI * phase) * moving);
+            scale = new Vector3(1f, breathe, 1f);
+            Swing(run, moving);
+        }
+
+        /// <summary>Legs and arms through the measured angles; the left leg's stride fraction is <c>phase</c>, the right's half a stride on.</summary>
+        void Swing(float run, float moving)
+        {
+            if (rig == null) return;
+            var right = transform.right;
+            float amount = Mathf.Clamp(stride / (1.5f * LegLength), 0.3f, 1.4f) * moving;   // ~1 at a normal walk
+            for (int s = 0; s < 2; s++)
+            {
+                float p = Limbs.Wrapped(phase + 0.5f * s);
+                if (rig.Thigh[s] != null)
+                {
+                    Limbs.Bend(rig.Thigh[s], rig.ThighRest[s], right, -Limbs.Hip(p, run) * amount);
+                    Limbs.Bend(rig.Shin[s], rig.ShinRest[s], right, Limbs.Knee(p, run) * amount);
+                    Limbs.Bend(rig.Foot[s], rig.FootRest[s], right, -Limbs.Ankle(p, run) * amount);
+                }
+                if (rig.Arm[s] != null)
+                {
+                    Limbs.Bend(rig.Arm[s], rig.ArmRest[s], right, -Limbs.Shoulder(p, run, amount));
+                    Limbs.Bend(rig.Forearm[s], rig.ForearmRest[s], right, -Limbs.Elbow(p, run, amount));
+                }
+            }
+        }
+
+        /// <summary>A swimmer or flier: no steps; banks into its turns like a bird or a whale (atan v·ω/g); a slow breath.</summary>
+        void SwimBody(float dt, out Vector3 pos, out Quaternion rot, out Vector3 scale)
+        {
+            float wantS = -Mathf.Atan(speed * turn * Mathf.Deg2Rad / Limbs.G) * Mathf.Rad2Deg;
+            leanS = Mathf.Lerp(leanS, Mathf.Clamp(wantS, -30f, 30f), 1.5f * dt);
+            pos = Vector3.zero;
+            rot = Quaternion.Euler(0f, 0f, leanS);
+            scale = new Vector3(1f, 1f + Mathf.Sin(Time.time * 0.7f) * 0.008f, 1f);
+        }
+
+        /// <summary>Hovering: the body tilts so its lift points along the acceleration it needs (forward atan(a/g), into a
+        /// turn atan(v·ω/g)), through a damped spring (about 0.7 damping, 0.6 s), so it leans, overshoots a little and settles.</summary>
+        void HoverBody(float dt, out Vector3 pos, out Quaternion rot, out Vector3 scale)
+        {
+            float wantF = Mathf.Atan(Mathf.Clamp(accel, -8f, 8f) / Limbs.G) * Mathf.Rad2Deg + Mathf.Clamp(speed * 1.5f, 0f, 8f);
+            float wantS = -Mathf.Atan(speed * turn * Mathf.Deg2Rad / Limbs.G) * Mathf.Rad2Deg;
+            const float w = 10f, z = 0.7f;   // natural frequency (rad/s) and damping
+            tiltFv += (w * w * (Mathf.Clamp(wantF, -25f, 25f) - tiltF) - 2f * z * w * tiltFv) * dt; tiltF += tiltFv * dt;
+            tiltSv += (w * w * (Mathf.Clamp(wantS, -25f, 25f) - tiltS) - 2f * z * w * tiltSv) * dt; tiltS += tiltSv * dt;
+            pos = Vector3.zero;
+            rot = Quaternion.Euler(tiltF, 0f, tiltS);
+            scale = Vector3.one;
         }
 
         void Dead()

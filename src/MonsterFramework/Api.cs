@@ -36,6 +36,9 @@ namespace MonsterFramework
         public GameObject Model;
         /// <summary>Turns the model around its up axis, in degrees, if it doesn't face forward (+Z, Unity's forward) on its own.</summary>
         public float ModelTurn = 0f;
+        /// <summary>How the framework moves its body (0.1.16): Classic (the old step bob and sway, the default), Walk (two legs,
+        /// from human gait data, swinging leg and arm bones when the rig has them), Swim or Hover.</summary>
+        public Gait Gait = Gait.Classic;
         /// <summary>Scales the model.</summary>
         public float ModelScale = 1f;
         /// <summary>If above 0: the model is scaled so its longest side, as drawn, is this many metres (after

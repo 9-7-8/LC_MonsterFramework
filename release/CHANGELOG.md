@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.16
+- New MonsterSpec.Gait: how the framework moves the body. Classic (the default) is the old motion, unchanged. Walk is
+  two legs from human gait data: stride from speed and leg length (Alexander's Froude scaling), the body's rise and fall
+  twice a stride (walking highest at mid-stance, running lowest), side sway, lean into speeding up and into turns, and,
+  when the rig has leg and arm bones, legs and arms swung through measured joint angles (Winter's normative gait data);
+  T-posed arms are lowered first. Swim banks into turns with no steps. Hover tilts into speeding up and turning like a
+  hovering machine, with a springy settle. Sources are listed in Gait.cs.
+- A Walk monster logs the bones it found once: "<name>'s walk: height …, leg …; legs L …, R …; arms L …, R …".
+
 ## 0.1.15
 - First spawn no longer freezes the game (2026-12-18: the first Virox Drone froze it for 3 and 11 s). While the ship lands,
   each monster type gets its glow check done and its model drawn once out of sight, so the game has its shader versions

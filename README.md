@@ -36,6 +36,10 @@ turns it around by itself; `ModelTurn` turns it by hand.
 `example/` holds a complete example monster, the Scuttler: `example/model/` is made by `tools/blender_test_creature.py`
 (a rigged four-legged creature, no animations), `example/src/Scuttler/` is the mod.
 
+### Gait (0.1.16)
+
+`Gait` picks how the body moves: `Classic` (default, the first motion: a bob every step, a sway, a lean), `Walk` (two legs, from human gait data: Froude-scaled stride, the body rising and falling twice a stride, side sway, lean into acceleration and turns, and leg and arm bones swung through measured joint angles when the rig has them, found by name: thigh/upleg, shin/calf, foot, upperarm, forearm, with .L/.R, _l/_r or Left/Right), `Swim` (no steps; banks into turns) or `Hover` (tilts into acceleration and turns, springy settle). The sources are in `Gait.cs`.
+
 ### The spec
 
 | Field | Default | What it does |
