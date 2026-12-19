@@ -31,9 +31,12 @@ namespace MonsterFramework
         static readonly HashSet<MonsterType> done = new HashSet<MonsterType>();
         static List<HashSet<string>> gameGlows;
 
-        internal static IEnumerable<Material> Materials(EnemyAI m)
+        internal static IEnumerable<Material> Materials(EnemyAI m) => Materials(m != null ? m.transform : null);
+
+        /// <summary>The materials under a monster's (or its prefab's) Visual.</summary>
+        internal static IEnumerable<Material> Materials(Transform root)
         {
-            var vis = m != null ? m.transform.Find("Visual") : null;
+            var vis = root != null ? root.Find("Visual") : null;
             if (vis == null) yield break;
             var seen = new HashSet<Material>();
             foreach (var r in vis.GetComponentsInChildren<Renderer>(true))
@@ -66,12 +69,15 @@ namespace MonsterFramework
         }
 
         /// <summary>At a type's first spawn (every computer, before its mechanic starts): keeps, adjusts or turns off its glow.</summary>
-        internal static void FirstSpawn(MonsterAI ai)
+        internal static void FirstSpawn(MonsterAI ai) => Check(ai.Type, ai.transform);
+
+        /// <summary>The glow check, once per type: at its first spawn, or earlier from <see cref="Warmup"/> on the type's prefab
+        /// (a spawned copy shares the prefab's materials, so the result is the same).</summary>
+        internal static void Check(MonsterType t, Transform root)
         {
-            var t = ai.Type;
             if (t == null || !done.Add(t)) return;
             var mode = t.Glow?.Value ?? GlowMode.Auto;
-            foreach (var mat in Materials(ai).ToList())
+            foreach (var mat in Materials(root).ToList())
             {
                 if (!mat.HasProperty("_EmissiveColorMap") || mat.GetTexture("_EmissiveColorMap") == null) continue;
                 string result;
@@ -89,7 +95,7 @@ namespace MonsterFramework
                 }
                 Plugin.Log.LogInfo($"{t.Name}'s glow on {mat.name}: {result}");
             }
-            Plugin.Log.LogInfo($"{t.Name}'s look: {Describe(ai)}");
+            Plugin.Log.LogInfo($"{t.Name}'s look: {Describe(root)}");
         }
 
         static void TurnOff(Material mat)
@@ -101,10 +107,12 @@ namespace MonsterFramework
         }
 
         /// <summary>Each material: its shader, keywords, glow map, glow colour and strength settings.</summary>
-        internal static string Describe(EnemyAI m)
+        internal static string Describe(EnemyAI m) => Describe(m != null ? m.transform : null);
+
+        internal static string Describe(Transform root)
         {
             var sb = new StringBuilder();
-            foreach (var mat in Materials(m))
+            foreach (var mat in Materials(root))
             {
                 if (sb.Length > 0) sb.Append(" | ");
                 sb.Append(mat.name).Append(": shader ").Append(mat.shader != null ? mat.shader.name : "none");

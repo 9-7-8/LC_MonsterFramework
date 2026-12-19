@@ -18,7 +18,7 @@ namespace MonsterFramework
     [BepInDependency(Hooks.EcdaGuid, BepInDependency.DependencyFlags.SoftDependency)]
     public class Plugin : BaseUnityPlugin
     {
-        public const string Guid = "nine78.monsterframework", Name = "Monster Framework", Version = "0.1.14";
+        public const string Guid = "nine78.monsterframework", Name = "Monster Framework", Version = "0.1.15";
         internal const string Description = "A base for monster mods: health, damage, spawns and settings for every monster built on it, with Coroner and Extermination Crew support.";
         internal static ManualLogSource Log;
         internal static Plugin Instance;
@@ -27,10 +27,12 @@ namespace MonsterFramework
         {
             Instance = this;
             Log = Logger;
+            Warmup.Bind(Config);
             LethalConfigSupport.TryRegister(Config, Description, Log);
             LobbyCompat.TryRegister(Log);
             var harmony = new Harmony(Guid);
             harmony.PatchAll(typeof(Patches));
+            Warmup.Patch(harmony);
             Hooks.LeaveOursAlone(harmony);
             Prey.Bind(Config);
             Prey.Patch(harmony);
