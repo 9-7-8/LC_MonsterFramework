@@ -16,7 +16,7 @@ manifest = {
     "version_number": version,
     "website_url": "https://github.com/9-7-8/LC_ViroxDrone",
     "description": "A weak glowing drone that turns every body and corpse into more drones. Swarms follow their oldest, flee what they can't beat, then hunt monsters and crews. Built on Monster Framework.",
-    "dependencies": ["BepInEx-BepInExPack-5.4.2305", "Evaisa-LethalLib-1.2.0", "9_7_8-Monster_Framework-0.1.13"],
+    "dependencies": ["BepInEx-BepInExPack-5.4.2305", "Evaisa-LethalLib-1.2.0", "9_7_8-Monster_Framework-0.1.16"],
 }
 assert len(manifest["description"]) <= 250, len(manifest["description"])
 

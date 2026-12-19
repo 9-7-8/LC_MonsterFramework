@@ -16,7 +16,7 @@ namespace ViroxDrone
     [BepInDependency(MonsterFramework.Plugin.Guid)]
     public class Plugin : BaseUnityPlugin
     {
-        public const string Guid = "nine78.viroxdrone", Name = "Virox Drone", Version = "0.1.0";
+        public const string Guid = "nine78.viroxdrone", Name = "Virox Drone", Version = "0.1.1";
         internal static ManualLogSource Log;
         internal static ConfigEntry<int> MaxDrones, DronesPerBody;
         internal static ConfigEntry<bool> FleeFromMonsters;
@@ -79,6 +79,7 @@ namespace ViroxDrone
                 Spawns = "All = 15",                   // [her choice] a little rarer than the framework's default 20
                 PowerLevel = 1f,
                 MaxCount = 2,
+                Gait = Gait.Walk,                      // framework 0.1.16: a human walk (stride, rise and fall, sway, leg and arm swing) from gait data
                 Behaviour = HuntStyle.Hunter,          // her spec: slowly follows anyone it sees until line of sight breaks
                 Mechanic = typeof(ViroxDroneMechanic),
                 DeathLine = "Was stung to death by a Virox Drone.",
