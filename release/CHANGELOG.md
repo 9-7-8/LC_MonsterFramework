@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.3
+- The first Virox Drone of a session no longer freezes the game (about 20 s in a 260-mod pack): looking up the mods it works with no longer searches every type of every loaded mod each time.
+
 ## 0.1.2
 - Moves the way you described it: hunched over, knees bent, feet dragged a few centimetres on a stuttering rhythm, a
   wave rippling up its curled back, its head looping, sniffing each step, scanning with a snap and now and then tilting

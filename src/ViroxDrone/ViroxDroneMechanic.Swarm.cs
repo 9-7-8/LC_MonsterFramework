@@ -49,7 +49,7 @@ namespace ViroxDrone
         bool TooFewToSting => Plugin.FleeFromPlayers.Value && DronesNear(Monster.transform.position, Plugin.SwarmRange.Value) < Plugin.SwarmToHuntPlayers.Value;
 
         // ---------------- hunters' hits ----------------
-        static readonly System.Reflection.MethodInfo isHunter = HarmonyLib.AccessTools.Method(HarmonyLib.AccessTools.TypeByName("MonsterFramework.Prey"), "IsHunter");
+        static readonly System.Reflection.MethodInfo isHunter = HarmonyLib.AccessTools.Method(TypeFinder.Find("MonsterFramework.Prey"), "IsHunter");
         static readonly HarmonyLib.AccessTools.FieldRef<MonsterAI, float> FrameworkPreyHitAt = HarmonyLib.AccessTools.FieldRefAccess<MonsterAI, float>("preyHitAt");
         static bool IsHunter(EnemyAI e) { try { return isHunter != null && (bool)isHunter.Invoke(null, new object[] { e }); } catch { return false; } }
 
@@ -360,7 +360,7 @@ namespace ViroxDrone
         // the user, 2026-12-17: "Drones should only attack monsters which can be killed, taking into account if any mods are added
         // which change this either way". Asked live each time, from the monster and the mods that decide it, never a fixed list.
         const string EcdaGuid = "nwnt.EverythingCanDieAlternative";
-        static readonly System.Reflection.MethodInfo ecdaEnabled = HarmonyLib.AccessTools.Method(HarmonyLib.AccessTools.TypeByName("EverythingCanDieAlternative.Plugin"), "IsModEnabledForEnemy", new[] { typeof(string) });
+        static readonly System.Reflection.MethodInfo ecdaEnabled = HarmonyLib.AccessTools.Method(TypeFinder.Find("EverythingCanDieAlternative.Plugin"), "IsModEnabledForEnemy", new[] { typeof(string) });
         static readonly Dictionary<EnemyType, string> killableLogged = new Dictionary<EnemyType, string>();
         static readonly HashSet<EnemyType> unbeatable = new HashSet<EnemyType>();   // this round: stings that never took health off
         static int unbeatableRound = -1;

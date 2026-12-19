@@ -46,34 +46,34 @@ namespace ViroxDrone
             looked = true;
             Plugin.DronesPerDanger.SettingChanged += (s, e) => drones.Clear();
             // Crew Expendable
-            ceBody = AccessTools.TypeByName("CrewExpendable.CrewBody");
+            ceBody = TypeFinder.Find("CrewExpendable.CrewBody");
             ceMiddle = ceBody != null ? AccessTools.Property(ceBody, "Middle") : null;
             // Extermination Crew
-            ecBody = AccessTools.TypeByName("ExterminationCrew.MonsterBody");
+            ecBody = TypeFinder.Find("ExterminationCrew.MonsterBody");
             ecKind = ecBody != null ? AccessTools.Field(ecBody, "Kind") : null;
             ecSource = ecBody != null ? AccessTools.Field(ecBody, "Source") : null;
-            var kinds = AccessTools.TypeByName("ExterminationCrew.Kinds");
+            var kinds = TypeFinder.Find("ExterminationCrew.Kinds");
             kindOf = kinds != null ? AccessTools.Method(kinds, "Of", new[] { typeof(EnemyType) }) : null;
             droneKind = KindOf(droneType);
-            var ecPlugin = AccessTools.TypeByName("ExterminationCrew.Plugin");
+            var ecPlugin = TypeFinder.Find("ExterminationCrew.Plugin");
             ecDelay = ecPlugin != null ? AccessTools.Field(ecPlugin, "BodyDelay")?.GetValue(null) as ConfigEntryBase : null;
-            var danger = AccessTools.TypeByName("ExterminationCrew.Danger");
+            var danger = TypeFinder.Find("ExterminationCrew.Danger");
             ecRatingsField = danger != null ? AccessTools.Field(danger, "ByType") : null;
-            var rating = AccessTools.TypeByName("ExterminationCrew.Danger+Rating");
+            var rating = TypeFinder.Find("ExterminationCrew.Danger+Rating");
             ratingScore = rating != null ? AccessTools.Field(rating, "Score") : null;
             ratingOn = rating != null ? AccessTools.Field(rating, "On") : null;
             // Sell Bodies Fixed (Entity378) and our v81 fork: same names
-            sbSyncer = AccessTools.TypeByName("SellBodies.Monos.BodySyncer");
-            var sbPlugin = AccessTools.TypeByName("SellBodies.Plugin");
+            sbSyncer = TypeFinder.Find("SellBodies.Monos.BodySyncer");
+            var sbPlugin = TypeFinder.Find("SellBodies.Plugin");
             var sbInstance = sbPlugin != null ? AccessTools.Field(sbPlugin, "instance")?.GetValue(null) : null;
             sbSpawns = sbInstance != null ? AccessTools.Field(sbPlugin, "BodySpawns")?.GetValue(sbInstance) as IDictionary : null;
             sbCfg = sbPlugin != null ? AccessTools.Property(sbPlugin, "cfg")?.GetValue(null) : null;
             sbDelay = sbCfg != null ? AccessTools.Property(sbCfg.GetType(), "BODY_SPAWN_DELAY") : null;
             // VELD Enhanced Monsters 1.4.0: EnemyScrap carries the monster's EnemyType; the corpse is moved away at once
-            veldScrap = AccessTools.TypeByName("EnhancedMonsters.Monobehaviours.EnemyScrap");
+            veldScrap = TypeFinder.Find("EnhancedMonsters.Monobehaviours.EnemyScrap");
             veldType = veldScrap != null ? AccessTools.Field(veldScrap, "enemyType") : null;
             // KawaiiBone Remnants 1.4.4: earlier crews' bodies (its class name ends in Object, so the name rule misses it)
-            remnantsBody = AccessTools.TypeByName("Remnants.Behaviours.BodyGrabbableObject");
+            remnantsBody = TypeFinder.Find("Remnants.Behaviours.BodyGrabbableObject");
             Plugin.Log.LogInfo("Bodies drones can take: crew members'; " +
                 $"Crew Expendable {(ceBody != null ? "found" : "not installed")}; " +
                 $"Extermination Crew {(ecBody != null ? $"found (drone kind {droneKind}, body delay {Delay(ecDelay):0.0} s, danger scores {(ecRatings != null ? ecRatings.Count + " monsters" : "not readable")})" : "not installed")}; " +

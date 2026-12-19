@@ -58,7 +58,7 @@ namespace ViroxDrone.Tests
                 h.Patch(HarmonyLib.AccessTools.Method(typeof(EnemyAI), nameof(EnemyAI.HitEnemy)), prefix: new HarmonyLib.HarmonyMethod(typeof(Runner), nameof(BlockHits)));
                 // run 8: Extermination Crew's own prefix on HitEnemyOnLocalClient still ran (a skipped original doesn't skip other
                 // prefixes) and took the bug's health; the "immortal mod" blocks EC's hit too
-                var ecHit = HarmonyLib.AccessTools.Method(HarmonyLib.AccessTools.TypeByName("ExterminationCrew.Killable"), "Hit");
+                var ecHit = HarmonyLib.AccessTools.Method(TypeFinder.Find("ExterminationCrew.Killable"), "Hit");
                 if (ecHit != null) h.Patch(ecHit, prefix: new HarmonyLib.HarmonyMethod(typeof(Runner), nameof(BlockEcHit)));
                 Fact($"test 18: damage blocked on the vanilla hit{(ecHit != null ? " and Extermination Crew's" : "")}");
                 // run 1819b: in the 10 s it was off limits the bug wandered 21.5 m off, past SwarmSight; back beside the swarm first

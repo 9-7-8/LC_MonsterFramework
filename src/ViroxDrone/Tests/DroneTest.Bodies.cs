@@ -54,7 +54,7 @@ namespace ViroxDrone.Tests
                 yield return new WaitForSeconds(1f);
 
                 // Crew Expendable: an earlier crew's body (host: CrewBody.Spawn(at, seed, value))
-                var ceType = AccessTools.TypeByName("CrewExpendable.CrewBody");
+                var ceType = TypeFinder.Find("CrewExpendable.CrewBody");
                 var ceSpawn = ceType != null ? AccessTools.Method(ceType, "Spawn") : null;
                 if (ceSpawn == null) Fact("test 10: Crew Expendable isn't installed: its body skipped");
                 else
@@ -77,9 +77,9 @@ namespace ViroxDrone.Tests
                 ClearDroneBodies();
 
                 // Extermination Crew: a monster body (EC's Bodies.Spawn coroutine, as after a kill, for a Hoarding bug)
-                var ecBodies = AccessTools.TypeByName("ExterminationCrew.Bodies");
+                var ecBodies = TypeFinder.Find("ExterminationCrew.Bodies");
                 var ecSpawn = ecBodies != null ? AccessTools.Method(ecBodies, "Spawn") : null;
-                var kinds = AccessTools.TypeByName("ExterminationCrew.Kinds");
+                var kinds = TypeFinder.Find("ExterminationCrew.Kinds");
                 var of = kinds != null ? AccessTools.Method(kinds, "Of", new[] { typeof(EnemyType) }) : null;
                 var bug = Resources.FindObjectsOfTypeAll<EnemyType>().FirstOrDefault(e => e.enemyName == "Hoarding bug" && e.enemyPrefab != null);
                 if (ecSpawn == null || of == null || bug == null) Fact($"test 10: Extermination Crew's body skipped (EC {(ecBodies != null)}, Spawn {(ecSpawn != null)}, Hoarding bug {(bug != null)})");
