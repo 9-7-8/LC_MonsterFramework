@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2
+- Moves the way you described it: hunched over, knees bent, feet dragged a few centimetres on a stuttering rhythm, a
+  wave rippling up its curled back, its head looping, sniffing each step, scanning with a snap and now and then tilting
+  and freezing to listen, its arms half out of step, its fingers rippling, and its nose-to-belly tube lagging behind the
+  head, wobbling, whipping and pulsing as if swallowing. New setting Looks / Gait = Shuffle (Walk = 0.1.1's human walk).
+  Needs Monster Framework 0.1.17.
+
 ## 0.1.1
 - Moves like a person: the framework's Walk gait (0.1.16) from human gait data replaces the old step bob and sway: a
   stride that fits its speed and leg length, the body rising and falling twice a stride, a small side sway, leaning into

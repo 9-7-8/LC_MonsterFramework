@@ -16,11 +16,12 @@ namespace ViroxDrone
     [BepInDependency(MonsterFramework.Plugin.Guid)]
     public class Plugin : BaseUnityPlugin
     {
-        public const string Guid = "nine78.viroxdrone", Name = "Virox Drone", Version = "0.1.1";
+        public const string Guid = "nine78.viroxdrone", Name = "Virox Drone", Version = "0.1.2";
         internal static ManualLogSource Log;
         internal static ConfigEntry<int> MaxDrones, DronesPerBody;
         internal static ConfigEntry<bool> FleeFromMonsters;
         internal static ConfigEntry<float> NoticeRange, NoticeDelay, ChannelTime, HoverHeight, GlowStrength, LightLumens;
+        internal static ConfigEntry<string> MoveStyle;
         internal static ConfigEntry<float> DoorChance;
         internal static ConfigEntry<bool> GlowLight, LeaveFacility, OtherMonstersHunt, OtherBodies, RaiseDrones, Corpses;
         internal static ConfigEntry<float> DronesPerDanger, SwarmRange, SwarmSight, FightBase, FightPerDanger, FightCallRange;
@@ -59,6 +60,8 @@ namespace ViroxDrone
             OtherMonstersHunt = Config.Bind("Wandering", "OtherMonstersHunt", true, "Other monsters hunt drones the way they hunt players (they're often killed off this way). Needs a restart; everyone should use the same setting.");
             // 0.1.1, her choice 2026-12-19: it walks on the floor now (the framework's Walk gait). A new key, so saved 0.5s don't keep it floating
             HoverHeight = Config.Bind("Looks", "FloatHeight", 0f, new ConfigDescription("How high the drone floats above the floor, in metres. 0 = it walks on the floor; above 0 it floats with a slow bob, still moving its legs.", new AcceptableValueRange<float>(0f, 2f)));
+            // 0.1.2: her own movement spec (2026-12-19) as the framework's Shuffle gait; Walk is the 0.1.1 human walk
+            MoveStyle = Config.Bind("Looks", "Gait", "Shuffle", new ConfigDescription("How the drone moves. Shuffle: hunched and alien, knees bent, feet dragged, a rippling back, a scanning head that freezes to listen, rippling fingers and a lagging, pulsing tube. Walk: an ordinary human walk. Needs a restart.", new AcceptableValueList<string>("Shuffle", "Walk")));
             GlowStrength = Config.Bind("Looks", "GlowStrength", 1f, new ConfigDescription("How strongly the drone glows, times the glow built into the model.", new AcceptableValueRange<float>(0f, 10f)));
             GlowLight = Config.Bind("Looks", "GlowLight", true, "The drone lights up what's around it (a small light, no shadows). Turn off if many drones slow the game.");
             LightLumens = Config.Bind("Looks", "LightBrightness", 60f, new ConfigDescription("How bright that light is, in lumens.", new AcceptableValueRange<float>(0f, 600f)));
@@ -80,7 +83,7 @@ namespace ViroxDrone
                 Spawns = "All = 15",                   // [her choice] a little rarer than the framework's default 20
                 PowerLevel = 1f,
                 MaxCount = 2,
-                Gait = Gait.Walk,                      // framework 0.1.16: a human walk (stride, rise and fall, sway, leg and arm swing) from gait data
+                Gait = MoveStyle.Value == "Walk" ? Gait.Walk : Gait.Shuffle,   // framework 0.1.17: her hunched shuffle (Looks/Gait)
                 Behaviour = HuntStyle.Hunter,          // her spec: slowly follows anyone it sees until line of sight breaks
                 Mechanic = typeof(ViroxDroneMechanic),
                 DeathLine = "Was stung to death by a Virox Drone.",
