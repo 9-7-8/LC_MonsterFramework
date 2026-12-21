@@ -180,6 +180,36 @@ namespace ViroxDrone.Tests
                 KillDrones();
             }
 
+            // ---------------- 21. a sting you can see (0.1.6) ----------------
+            /// <summary>One drone 3 m in front of the player strikes (Api.Strike, as on a hit): its model draws back, then goes
+            /// well forward; a picture mid-sting.</summary>
+            IEnumerator StingTest()
+            {
+                Fact("test 21: the sting shows");
+                Check(GoInside(), "test 21: stands inside");
+                var one = new System.Collections.Generic.List<MonsterAI>();
+                if (!Beside(Me.transform.position, 3f, out var at)) at = Me.transform.position + Me.transform.forward * 3f;
+                yield return SpawnSwarm(at, 1, 0f, one);
+                var d = one.FirstOrDefault();
+                var vis = d != null ? d.transform.Find("Visual") : null;
+                Check(vis != null, "test 21: a drone with its model");
+                if (vis == null) { KillDrones(); yield break; }
+                yield return LookAt(d.transform.position, 3f);
+                yield return new WaitForSeconds(1f);
+                d.transform.rotation = Quaternion.LookRotation(Vector3.ProjectOnPlane(Me.transform.position - d.transform.position, Vector3.up));
+                float back = 0f, forward = 0f, t0 = Time.time; bool shot = false;
+                Api.Strike(d);
+                while (Time.time - t0 < 0.7f)
+                {
+                    float z = vis.localPosition.z;
+                    back = Mathf.Min(back, z); forward = Mathf.Max(forward, z);
+                    if (!shot && Time.time - t0 > 0.27f) { shot = true; yield return Picture("sting"); continue; }
+                    yield return null;
+                }
+                Check(back < -0.05f && forward > 0.4f, "test 21: it draws back, then strikes well forward", $"back {back:0.00} m, forward {forward:0.00} m");
+                KillDrones();
+            }
+
             // ---------------- 20. traps don't scare them off a body (0.1.5, play night 2026-12-20) ----------------
             /// <summary>A body beside a Vile Vending Machine (a trap: it never moves) gets raised: three drones (too few to fight
             /// it, so before 0.1.5 they ran) go to the body, none runs, and the body is taken. Needs the Vile Vending Machine mod;
@@ -299,6 +329,7 @@ namespace ViroxDrone.Tests
                 if (Wants(18)) { yield return Clean(); yield return KillableTest(); }
                 if (Wants(19)) { yield return Clean(); yield return SwarmFleeTest(); }
                 if (Wants(20)) { yield return Clean(); yield return TrapTest(); }
+                if (Wants(21)) { yield return Clean(); yield return StingTest(); }
                 if (Wants(17)) { yield return Clean(); yield return StressTest(); }
                 Plugin.FleeFromPlayers.Value = flee; Plugin.HuntMonsters.Value = hunt; Plugin.FollowOthers.Value = follow; Plugin.FleeFromMonsters.Value = fleeMon;
             }

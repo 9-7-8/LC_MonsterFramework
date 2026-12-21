@@ -44,7 +44,7 @@ volume. The host's settings count.
 ## How it works
 
 - A Monster Framework monster (`MonsterSpec` + `ViroxDroneMechanic`); it patches no game methods itself. Movement, hits,
-  health, spawns, Coroner and Extermination Crew support come from Monster Framework 0.1.13+.
+  health, spawns, Coroner and Extermination Crew support come from Monster Framework (0.1.19+ for the sting).
 - `Bodies.cs` finds bodies: the game's ragdolls, Crew Expendable's `CrewBody`, Extermination Crew's monster bodies, Sell
   Bodies (Fixed and our fork), VELD's `EnemyScrap` and Remnants' `BodyGrabbableObject`, by type name (soft, no references).
   A corpse's drone count comes from Extermination Crew's danger score when it's installed (1 + 0.5 per point above the
@@ -56,6 +56,8 @@ volume. The host's settings count.
   With Extermination Crew 0.4.20+ its `Api.IsTrap(EnemyType)` decides (by reflection, no reference); without it, the AI
   classes EC lists (Vile Vending Machine, Spark Tower, Tour Bus, Don't Touch Me, the Doctor's brain, the growths) or a mob
   with no NavMeshAgent. Design test 20: a body beside a Vile Vending Machine, three drones: none runs, the body is raised.
+- The sting (0.1.6): `MonsterSpec.Strike` (Monster Framework 0.1.19): draws back 35% of 0.55 s, then 0.6 m forward,
+  pitched 30°, arms 50° forward; the Shuffle gait gives way while it strikes. `Api.Strike` plays it on monster stings too.
 - Swarm decisions run on the drone's owner five times a second; threat scans twice a second, plus at once on a hit.
 
 ## Testing

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.6
+- A sting you can see: the drone draws back, then jabs forward with its body pitched down and its arms flung out, and
+  its shuffle stops for that moment so the strike reads. Also when it stings another monster. Needs Monster Framework
+  0.1.19.
+
 ## 0.1.5
 - Traps no longer scare drones off a body: they ignore anything that can't move (a Vile Vending Machine and the other
   mobs Extermination Crew counts as traps). They don't run from it, fight it or blame it for a hit, so a body lying

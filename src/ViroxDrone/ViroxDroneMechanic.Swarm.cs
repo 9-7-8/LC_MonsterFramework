@@ -510,6 +510,7 @@ namespace ViroxDrone
             int hit = Mathf.Max(1, Plugin.MonsterSting.Value);
             if (t is MonsterAI mt) Api.Damage(mt, hit, null);
             else t.HitEnemyOnLocalClient(hit, (at - Monster.transform.position).normalized, null, true, -1);
+            Api.Strike(Monster);   // 0.1.6: the sting shows on monsters too (framework 0.1.19)
             Monster.PlaySound("attack");
             foreach (var k in stingsOn.Keys.Where(k => k == null || k.isEnemyDead).ToList()) stingsOn.Remove(k);
             if (!stingsOn.TryGetValue(t, out var s) || t.enemyHP < s.hp) s = (0, t.enemyHP);   // health went down: it can be hurt, count again

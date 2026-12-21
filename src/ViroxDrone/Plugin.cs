@@ -16,7 +16,7 @@ namespace ViroxDrone
     [BepInDependency(MonsterFramework.Plugin.Guid)]
     public class Plugin : BaseUnityPlugin
     {
-        public const string Guid = "nine78.viroxdrone", Name = "Virox Drone", Version = "0.1.5";
+        public const string Guid = "nine78.viroxdrone", Name = "Virox Drone", Version = "0.1.6";
         internal static ManualLogSource Log;
         internal static ConfigEntry<int> MaxDrones, DronesPerBody;
         internal static ConfigEntry<bool> FleeFromMonsters;
@@ -76,6 +76,10 @@ namespace ViroxDrone
                 Health = 2,                            // [her choice] two shovel hits, like a hoarding bug or a snare flea
                 Damage = 10,                           // [her choice] a tenth of a player's health per sting
                 AttackCooldown = 1.2f,
+                // 0.1.6 (her words 2026-12-20: "I think the virox drones dont have an attacking animation"): a sting you can see,
+                // framework 0.1.19. [Claude's defaults] it draws back, then jabs 0.6 m forward pitched 30 deg with its arms flung
+                // out 50 deg, over 0.55 s; the shuffle gives way while it stings
+                Strike = new Strike { Distance = 0.6f, Angle = 30f, Seconds = 0.55f, Windup = 0.35f, Arms = 50f },
                 Speed = 2.5f, ChaseSpeed = 3.5f,       // [her choice] slow: a walking player (about 4.6) walks away from it
                 SightRange = 18f,
                 LoseSightAfter = 1.5f,                 // her spec: it follows only while it sees you, and gives up soon after
