@@ -63,6 +63,10 @@ volume. The host's settings count.
   passing a mine), held every frame; no detour = the goal is given up; a per-frame guard stops it 0.9 m short. Turrets
   (`Swarm/FleeFromTurrets`): live, within 30 m, clear line from its centre, and inside rotationRange + 15° of its facing
   or charging/firing/berserk -> SwarmFlee from it. Design tests 22 (mine detour) and 23 (turret flee).
+- Trap mobs that shoot (0.1.9, `Swarm/FleeFromRangedTraps`): a fixed list by AI class, `SparkTowerAI` only (its
+  `effectiveRange` read by reflection, else 30 m), fled when the drone is within it and in a clear line from its eye.
+  Checked and left out: `VileVendingMachineServer` (grabs at the door), `TourBusAI` (a bomb set off by touch),
+  `DTMEntityAI` (a button), `DoctorBrainAI` (never attacks itself), the growths. They stay ignored by `Trap`.
 - The sting (0.1.6): `MonsterSpec.Strike` (Monster Framework 0.1.19): draws back 35% of 0.55 s, then 0.6 m forward,
   pitched 30°, arms 50° forward; the Shuffle gait gives way while it strikes. `Api.Strike` plays it on monster stings too.
 - Swarm decisions run on the drone's owner five times a second; threat scans twice a second, plus at once on a hit.

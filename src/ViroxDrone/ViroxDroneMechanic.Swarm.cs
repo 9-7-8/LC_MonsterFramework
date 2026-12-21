@@ -164,6 +164,9 @@ namespace ViroxDrone
             // 0.1.8: a turret that could shoot it (in reach, in a clear line, in its sweep or already firing): the swarm runs
             var turret = TurretThreat();
             if (turret != null) { if (fightTarget != null) EndFight(); SwarmFlee(turret.centerPoint.position); return true; }
+            // 0.1.9: a trap mob that shoots (the Spark Tower), the same way
+            var shooter = RangedTrapThreat();
+            if (shooter != null) { if (fightTarget != null) EndFight(); SwarmFlee(shooter.transform.position); return true; }
             // a monster it isn't enough to kill, or one that can't be killed: the whole swarm runs (the user 2026-12-17: "The swarm
             // should also all flee from anything they're not enough to kill")
             if (Plugin.FleeFromMonsters.Value)
@@ -207,7 +210,7 @@ namespace ViroxDrone
             {
                 if (t == null || t.isEnemyDead || t.enemyType == null || Bodies.IsDrone(t) || t.isOutside != Monster.isOutside || t.transform.position.y < -5000f) continue;
                 if (Harmless(t)) continue;   // the user picked "Ignore harmless": only what can hurt them is run from
-                if (Trap(t)) continue;       // 0.1.5: a trap can't come after them (a Vile Vending Machine kept them off a body)
+                if (Trap(t)) continue;       // 0.1.5: a trap can't come after them (a Vile Vending Machine kept them off a body); one that shoots is RangedTrapThreat's (0.1.9)
                 float d = Vector3.Distance(t.transform.position, me);
                 if (d > Plugin.SwarmSight.Value || d >= best || !Sees(t.transform.position, Plugin.SwarmSight.Value)) continue;
                 if (here < 0) here = DronesNear(me, Plugin.FightCallRange.Value);

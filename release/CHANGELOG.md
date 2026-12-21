@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.9
+- Drones run from modded traps that attack from a distance, the same way as from turrets: Lethal Anomalies' Spark Tower,
+  when they're within its range and in a clear line from it. New setting Swarm / FleeFromRangedTraps (on). Traps that
+  only hurt what touches them (the Vile Vending Machine, the Tour Bus, Don't Touch Me) are still ignored.
+
 ## 0.1.8
 - Drones walk around landmines while they're calm (wandering, following, going to a body), and give up a goal they could
   only reach over one. New setting Wandering / AvoidMines (on).

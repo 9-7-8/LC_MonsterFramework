@@ -13,6 +13,7 @@ namespace ViroxDrone
     ///   that passes within <see cref="MineClear"/> of a live mine gets a detour point beside the mine (held every frame so
     ///   nothing else overwrites it), and a goal that can't be reached without passing one is given up. A last guard stops it
     ///   dead if it's ever about to step within <see cref="MineStop"/> of one.
+    /// - Trap mobs that shoot (0.1.9): a fixed list by AI class (only Lethal Anomalies' Spark Tower), fled like a turret.
     /// - Turrets: a live turret is a threat when the drone is within its 30 m reach, in a clear line from it, and either
     ///   inside its sweep (its turning range, plus a margin) or the turret is charging, firing or berserk. The swarm runs from
     ///   it with the same flee as from a monster (SwarmFlee).</summary>
@@ -147,6 +148,48 @@ namespace ViroxDrone
                 LogHazard("mine-stop", "Virox Drones: a calm drone stopped short of a landmine");
                 return;
             }
+        }
+
+        // ---------------- trap mobs that shoot (0.1.9) ----------------
+        // Her answer 2026-12-20: drones flee modded traps that attack from a distance, the same way as turrets. A fixed list
+        // by AI class, read in each mod's code: of the trap mobs (Extermination Crew's list and the pack's mods) only Lethal
+        // Anomalies' Spark Tower strikes from afar (lightning at anyone within its Effective Range, 30 m by default, in a clear
+        // line from its eye). Still ignored: the Vile Vending Machine (grabs only who comes up to it), the Tour Bus (a bomb set
+        // off by touch), Don't Touch Me (a button), the Doctor's brain (sends its corpses, never attacks), the growths.
+        // The range is read from the mob itself (its field, by reflection), else 30 m.
+        static readonly Dictionary<string, string> rangedTrapRange = new Dictionary<string, string> { { "SparkTowerAI", "effectiveRange" } };
+        static readonly Dictionary<System.Type, System.Reflection.FieldInfo> rangeField = new Dictionary<System.Type, System.Reflection.FieldInfo>();
+
+        internal static bool RangedTrap(EnemyAI t) => t != null && rangedTrapRange.ContainsKey(t.GetType().Name);
+
+        static float RangeOf(EnemyAI t)
+        {
+            var type = t.GetType();
+            if (!rangeField.TryGetValue(type, out var f))
+                rangeField[type] = f = rangedTrapRange.TryGetValue(type.Name, out var name) ? HarmonyLib.AccessTools.Field(type, name) : null;
+            try { if (f?.GetValue(t) is float r && r > 0f) return Mathf.Min(r, 120f); } catch { }
+            return TurretReach;
+        }
+
+        /// <summary>Owner, with the threat scan: the nearest live trap mob that shoots and could hit this drone now (in its
+        /// range and a clear line from its eye), as for a turret.</summary>
+        EnemyAI RangedTrapThreat()
+        {
+            if (!Plugin.FleeFromRangedTraps.Value) return null;
+            var rm = RoundManager.Instance; if (rm == null) return null;
+            var chest = Monster.transform.position + Vector3.up * 0.7f;
+            EnemyAI best = null; float bestD = float.MaxValue;
+            foreach (var t in rm.SpawnedEnemies)
+            {
+                if (t == null || t.isEnemyDead || !t.gameObject.activeInHierarchy || !RangedTrap(t) || t.isOutside != Monster.isOutside) continue;
+                var from = t.eye != null ? t.eye.position : t.transform.position + Vector3.up;
+                float d = Vector3.Distance(from, chest);
+                if (d > RangeOf(t) || d >= bestD) continue;
+                if (Physics.Linecast(from, chest, StartOfRound.Instance.collidersAndRoomMask, QueryTriggerInteraction.Ignore)) continue;
+                best = t; bestD = d;
+            }
+            if (best != null) LogHazard("ranged" + best.enemyType?.enemyName, $"Virox Drones flee a {best.enemyType?.enemyName}: a trap that shoots ({bestD:0} m, in its line of fire)");
+            return best;
         }
 
         // ---------------- turrets ----------------
