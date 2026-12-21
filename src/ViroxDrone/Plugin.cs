@@ -16,7 +16,7 @@ namespace ViroxDrone
     [BepInDependency(MonsterFramework.Plugin.Guid)]
     public class Plugin : BaseUnityPlugin
     {
-        public const string Guid = "nine78.viroxdrone", Name = "Virox Drone", Version = "0.1.4";
+        public const string Guid = "nine78.viroxdrone", Name = "Virox Drone", Version = "0.1.5";
         internal static ManualLogSource Log;
         internal static ConfigEntry<int> MaxDrones, DronesPerBody;
         internal static ConfigEntry<bool> FleeFromMonsters;

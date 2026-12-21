@@ -35,7 +35,7 @@ they kill becomes more drones.
 ## Settings
 
 Resurrection: `MaxDrones` (0 = no cap; the swarm is the point), `DronesPerBody` (2, 0 turns it off), `OtherBodies` (on), `RaiseDrones` (on), `Corpses` (on), `DronesPerDanger` (0.5), `NoticeRange` (30 m), `NoticeDelay` (2 s),
-`ConvertTime` (4 s). Swarm: `FollowOthers` (on), `SwarmSight` (20 m), `SwarmRange` (15 m), `FleeFromPlayers` (on), `SwarmToHuntPlayers` (5, per player when players stand together), `FleeFromMonsters` (on: the whole swarm runs from a monster it isn't enough to kill, from any monster that can't be killed, and when a fight turns; harmless ones are ignored: Roaming locusts, Manticoils, a baby Maneater, a calm Hoarding bug, framework monsters that do no damage),
+`ConvertTime` (4 s). Swarm: `FollowOthers` (on), `SwarmSight` (20 m), `SwarmRange` (15 m), `FleeFromPlayers` (on), `SwarmToHuntPlayers` (5, per player when players stand together), `FleeFromMonsters` (on: the whole swarm runs from a monster it isn't enough to kill, from any monster that can't be killed, and when a fight turns; harmless ones are ignored: Roaming locusts, Manticoils, a baby Maneater, a calm Hoarding bug, framework monsters that do no damage; so are traps, see below),
 `HuntMonsters` (on), `FightBase` (1) and `FightPerDanger` (2): drones needed to attack a monster, `FightCallRange` (30 m),
 `MonsterSting` (1). Drones only take on monsters that can die right now, asked live each time: the game's own "can die", Everything Can Die (Alternative)'s per-monster switch, Extermination Crew's "every monster killable", framework monsters' own setting; a monster whose health doesn't drop after 8 stings (a mod blocking damage) is left alone for the round. Wandering: `LeaveFacility` (on), `DoorChance` (0.35), `OtherMonstersHunt` (on, restart). Looks: `Gait` (Shuffle: the hunched alien shuffle with its lagging, pulsing tube; Walk: a human walk),
 `FloatHeight` (0: walks on the floor), `GlowStrength`, `GlowLight`, `LightBrightness`. Monster Framework adds health, damage, speed, spawns and
@@ -52,6 +52,10 @@ volume. The host's settings count.
 - Killable check, asked live each time: the monster's `enemyType.canDie`, Everything Can Die Alternative's per-monster switch
   (by reflection, while its patches are live), Framework monsters' setting; 8 stings with no health lost marks a type
   unbeatable for the round.
+- Traps (0.1.5): a mob that can't move is never run from, fought or taken for the hitter (`ViroxDroneMechanic.Trap`).
+  With Extermination Crew 0.4.20+ its `Api.IsTrap(EnemyType)` decides (by reflection, no reference); without it, the AI
+  classes EC lists (Vile Vending Machine, Spark Tower, Tour Bus, Don't Touch Me, the Doctor's brain, the growths) or a mob
+  with no NavMeshAgent. Design test 20: a body beside a Vile Vending Machine, three drones: none runs, the body is raised.
 - Swarm decisions run on the drone's owner five times a second; threat scans twice a second, plus at once on a hit.
 
 ## Testing

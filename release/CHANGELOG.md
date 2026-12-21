@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.5
+- Traps no longer scare drones off a body: they ignore anything that can't move (a Vile Vending Machine and the other
+  mobs Extermination Crew counts as traps). They don't run from it, fight it or blame it for a hit, so a body lying
+  next to one still gets raised.
+
 ## 0.1.4
 - Drones are about 25% taller: about 1.25 m instead of 1 m.
 

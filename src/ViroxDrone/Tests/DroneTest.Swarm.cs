@@ -180,6 +180,46 @@ namespace ViroxDrone.Tests
                 KillDrones();
             }
 
+            // ---------------- 20. traps don't scare them off a body (0.1.5, play night 2026-12-20) ----------------
+            /// <summary>A body beside a Vile Vending Machine (a trap: it never moves) gets raised: three drones (too few to fight
+            /// it, so before 0.1.5 they ran) go to the body, none runs, and the body is taken. Needs the Vile Vending Machine mod;
+            /// without it only the trap rule is reported.</summary>
+            IEnumerator TrapTest()
+            {
+                Fact("test 20: a body beside a trap (Vile Vending Machine) still gets raised");
+                var type = Resources.FindObjectsOfTypeAll<EnemyType>().FirstOrDefault(e => e.enemyPrefab != null
+                    && e.enemyPrefab.GetComponentInChildren<EnemyAI>(true)?.GetType().Name == "VileVendingMachineServer");
+                if (type == null || StartOfRound.Instance.allPlayerScripts.Length < 2) { Fact("test 20: the Vile Vending Machine isn't installed (or no free player slot); skipped"); yield break; }
+                Check(GoInside(), "test 20: stands inside");
+                var r = RoundManager.Instance.SpawnEnemyGameObject(OnNav(Me.transform.position + Me.transform.forward * 4f), 0f, -1, type);
+                var machine = r.TryGet(out var no) ? no.GetComponent<EnemyAI>() : null;
+                Check(machine != null, "test 20: a Vile Vending Machine spawns");
+                if (machine == null) yield break;
+                yield return new WaitForSeconds(8f);   // it moves itself beside a door at spawn, then never again
+                Check(ViroxDroneMechanic.Trap(machine), "test 20: it counts as a trap", Bodies.EcLoaded ? "Extermination Crew's rule" : "AI class rule");
+                var at = machine.transform.position;
+                if (!Beside(at, 2.5f, out var bodyAt) && !Beside(at, 4f, out bodyAt)) bodyAt = OnNav(at + machine.transform.forward * 2.5f);
+                var body = StageBody(1, bodyAt);
+                Check(body != null, "test 20: a body lies beside it", body != null ? $"{Vector3.Distance(body.transform.position, at):0.0} m from the machine" : "none");
+                if (body == null) { Remove(machine); yield break; }
+                if (!Beside(bodyAt, 8f, out var swarmAt)) swarmAt = bodyAt + Vector3.right * 8f;
+                var few = new System.Collections.Generic.List<MonsterAI>();
+                yield return SpawnSwarm(swarmAt, 3, 2f, few);
+                bool ran = false; float t0 = Time.time;
+                for (float end = Time.time + Plugin.NoticeDelay.Value + Plugin.ChannelTime.Value + 25f; Time.time < end && body != null && !body.deactivated;)
+                {
+                    if (few.Any(d => d != null && M(d)?.Fleeing == true)) ran = true;
+                    yield return new WaitForSeconds(0.2f);
+                }
+                Check(!ran, "test 20: no drone runs from the machine");
+                Check(body == null || body.deactivated, "test 20: the body beside it is raised", $"{Time.time - t0:0.0} s");
+                yield return LookAt(at, 5f);
+                yield return Picture("trap");
+                ClearBody(1);
+                Remove(machine);
+                KillDrones();
+            }
+
             // ---------------- 17. a big swarm (no pass/fail cap: facts to see how it scales) ----------------
             IEnumerator StressTest()
             {
@@ -258,6 +298,7 @@ namespace ViroxDrone.Tests
                 if (Wants(16)) { yield return Clean(); yield return HuntPlayerTest(); }
                 if (Wants(18)) { yield return Clean(); yield return KillableTest(); }
                 if (Wants(19)) { yield return Clean(); yield return SwarmFleeTest(); }
+                if (Wants(20)) { yield return Clean(); yield return TrapTest(); }
                 if (Wants(17)) { yield return Clean(); yield return StressTest(); }
                 Plugin.FleeFromPlayers.Value = flee; Plugin.HuntMonsters.Value = hunt; Plugin.FollowOthers.Value = follow; Plugin.FleeFromMonsters.Value = fleeMon;
             }

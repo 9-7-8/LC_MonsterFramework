@@ -204,6 +204,7 @@ namespace ViroxDrone
             {
                 if (t == null || t.isEnemyDead || t.enemyType == null || Bodies.IsDrone(t) || t.isOutside != Monster.isOutside || t.transform.position.y < -5000f) continue;
                 if (Harmless(t)) continue;   // the user picked "Ignore harmless": only what can hurt them is run from
+                if (Trap(t)) continue;       // 0.1.5: a trap can't come after them (a Vile Vending Machine kept them off a body)
                 float d = Vector3.Distance(t.transform.position, me);
                 if (d > Plugin.SwarmSight.Value || d >= best || !Sees(t.transform.position, Plugin.SwarmSight.Value)) continue;
                 if (here < 0) here = DronesNear(me, Plugin.FightCallRange.Value);
@@ -241,6 +242,38 @@ namespace ViroxDrone
                 else if (cls == "HoarderBugAI" && Field(t, "angryTimer") is float angry && angry <= 0f && t.currentBehaviourStateIndex != 2) why = "not angry";
             }
             if (why != null && loggedHarmless.Add(t.enemyType.enemyName + why)) Plugin.Log.LogInfo($"Virox Drones don't run from a {t.enemyType.enemyName}: harmless ({why})");
+            return why != null;
+        }
+
+        // ---------------- traps (0.1.5) ----------------
+        // Play night 2026-12-20: "Virox Drones flee a VileVendingMachine: 1 near, 3 needed", so a drone ran from a body lying next
+        // to a vending machine instead of raising it. A mob that can't move can't chase them: it isn't run from, fought, or
+        // counted as the hitter. Extermination Crew decides what's a trap when it's installed (its Api.IsTrap, read by
+        // reflection: EC is not a dependency); without it, the same AI classes EC lists, or a mob with no navigation agent.
+        static System.Func<EnemyType, bool> ecIsTrap;
+        static bool trapLooked;
+        static readonly HashSet<string> trapClasses = new HashSet<string>
+        { "VileVendingMachineServer", "SparkTowerAI", "TourBusAI", "DTMEntityAI", "DoctorBrainAI", "CadaverGrowthAI", "AssimilatedGrowth" };
+        static readonly HashSet<string> loggedTrap = new HashSet<string>();
+
+        /// <summary>Can't move at all (a trap, by Extermination Crew's rule): the drones neither run from it nor fight it.</summary>
+        internal static bool Trap(EnemyAI t)
+        {
+            if (t == null || t.enemyType == null) return false;
+            if (!trapLooked)
+            {
+                trapLooked = true;
+                var api = TypeFinder.Find("ExterminationCrew.Api");
+                var m = api != null ? HarmonyLib.AccessTools.Method(api, "IsTrap", new[] { typeof(EnemyType) }) : null;
+                try { if (m != null) ecIsTrap = (System.Func<EnemyType, bool>)System.Delegate.CreateDelegate(typeof(System.Func<EnemyType, bool>), m); }
+                catch (System.Exception e) { Plugin.Log.LogWarning($"Extermination Crew's IsTrap couldn't be read ({e.Message}); traps are told by their AI class"); }
+                Plugin.Log.LogInfo($"Traps the drones ignore: {(ecIsTrap != null ? "Extermination Crew's list" : "known AI classes and mobs with no navigation agent")}");
+            }
+            string why = null;
+            if (ecIsTrap != null) { try { if (ecIsTrap(t.enemyType)) why = "Extermination Crew's trap"; } catch { } }
+            else if (trapClasses.Contains(t.GetType().Name)) why = "it can't move";
+            else if (t.agent == null && t.GetComponentInChildren<NavMeshAgent>() == null) why = "no navigation agent";
+            if (why != null && loggedTrap.Add(t.enemyType.enemyName)) Plugin.Log.LogInfo($"Virox Drones ignore a {t.enemyType.enemyName}: a trap ({why})");
             return why != null;
         }
 
@@ -341,7 +374,7 @@ namespace ViroxDrone
             {
                 if (t == null || t.isEnemyDead || t.enemyType == null || Bodies.IsDrone(t) || t.isOutside != Monster.isOutside || t.transform.position.y < -5000f) continue;
                 float d = Vector3.Distance(t.transform.position, me);
-                if (d < best && !Harmless(t)) { best = d; hitter = t; }
+                if (d < best && !Harmless(t) && !Trap(t)) { best = d; hitter = t; }
             }
             if (hitter == null) return;
             bool killable = Killable(hitter, out _);
@@ -354,7 +387,7 @@ namespace ViroxDrone
 
         // ---------------- fights ----------------
         static bool Fightable(EnemyAI t) => t != null && !t.isEnemyDead && t.gameObject.activeInHierarchy && t.enemyType != null
-            && !Bodies.IsDrone(t) && t.transform.position.y > -5000f && Killable(t);
+            && !Bodies.IsDrone(t) && t.transform.position.y > -5000f && !Trap(t) && Killable(t);
 
         // ---------------- can it die? ----------------
         // the user, 2026-12-17: "Drones should only attack monsters which can be killed, taking into account if any mods are added
