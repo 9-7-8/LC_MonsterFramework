@@ -17,6 +17,7 @@ namespace MonsterFramework
         Vector3 lastPos; float lastYaw, speed, turn, phase;
         float lungeAt = -10f, flinchAt = -10f, deadAt = -1f;
         float height = 1.8f;
+        Strike strike = Strike.Default;
         Gait gait;
         Limbs.Rig rig;
         Shuffle shuffle;
@@ -88,7 +89,7 @@ namespace MonsterFramework
 
         /// <summary>How fast the monster is moving now, in metres a second (smoothed).</summary>
         public float Speed => speed;
-        /// <summary>A hit on a player.</summary>
+        /// <summary>A strike (a hit on a player, or <see cref="Api.Strike"/>): the spec's <see cref="MonsterSpec.Strike"/>.</summary>
         public void Lunge() => lungeAt = Time.time;
         /// <summary>It was hit.</summary>
         public void Flinch() => flinchAt = Time.time;
@@ -110,6 +111,9 @@ namespace MonsterFramework
             accel = Mathf.Lerp(accel, (speed - prevSpeed) / dt, 4f * dt);
             prevSpeed = speed;
             Vector3 pos; Quaternion rot; Vector3 scale;
+            strike = ai.Type?.Spec.Strike ?? Strike.Default;
+            // only a monster with its own Strike: a Shuffle monster without one moves as in 0.1.18
+            if (shuffle != null && ai.Type?.Spec.Strike != null) { shuffle.Strike = strike.At(Time.time - lungeAt); shuffle.StrikeArms = strike.Arms; }
             switch (gait)
             {
                 case Gait.Walk: WalkBody(dt, out pos, out rot, out scale); break;
@@ -120,7 +124,7 @@ namespace MonsterFramework
             }
 
             float l = Time.time - lungeAt;
-            if (l < 0.4f) { float k = Mathf.Sin(l / 0.4f * Mathf.PI); pos += Vector3.forward * 0.35f * k; rot *= Quaternion.Euler(18f * k, 0f, 0f); }
+            if (l >= 0f && l < strike.Seconds) { float k = strike.At(l); pos += Vector3.forward * strike.Distance * k; rot *= Quaternion.Euler(strike.Angle * k, 0f, 0f); }
             float f = Time.time - flinchAt;
             if (f < 0.3f) { float k = Mathf.Sin(f / 0.3f * Mathf.PI); pos += Vector3.back * 0.2f * k; rot *= Quaternion.Euler(-14f * k, 0f, 0f); scale = Vector3.Scale(scale, new Vector3(1f + 0.08f * k, 1f - 0.1f * k, 1f + 0.08f * k)); }
             if (ai.stunNormalizedTimer > 0f) rot *= Quaternion.Euler(Random.Range(-3f, 3f), 0f, Random.Range(-4f, 4f));

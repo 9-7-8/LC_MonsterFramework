@@ -55,6 +55,10 @@ namespace MonsterFramework
         float frozenPitch, frozenYaw;
 
         internal bool Legs => thigh[0] != null && thigh[1] != null;
+        /// <summary>Set by Motion each frame: how far into a strike it is (0 rest, 1 the peak, below 0 drawing back), and how
+        /// far the arms swing out at the peak. While it strikes the gait's own sway, twist, wave and arm swing give way, so the
+        /// strike isn't lost in the shuffle (0.1.19).</summary>
+        internal float Strike, StrikeArms;
 
         // ---------------- setting up ----------------
         static Bone B(Transform t) => t == null ? null : new Bone { T = t, Rest = t.localRotation, RestScale = t.localScale };
@@ -285,6 +289,8 @@ namespace MonsterFramework
             float p = phi + 0.15f * Mathf.Sin(0.37f * phi) + 0.08f * Mathf.Sin(2.3f * phi);
             float chi = TwoPi * 1.1f * Time.time;
             float f = Mathf.Max(0.05f, speed / stride);
+            float calm = 1f - Mathf.Clamp01(Mathf.Abs(Strike) * 1.5f);              // the gait gives way to a strike
+            float reach = StrikeArms > 0f ? Mathf.Max(0f, Strike) : 0f;          // elbows straighten only with an arm swing
 
             // pelvis: dip, sway, yaw to the planted foot, limp roll, surge on each footfall
             float dip = -0.04f * H * Mathf.Abs(Mathf.Sin(p)) * moving;
@@ -296,8 +302,8 @@ namespace MonsterFramework
             float wantS = -Mathf.Atan(speed * turnDeg * Mathf.Deg2Rad / Limbs.G) * Mathf.Rad2Deg;
             leanF = Mathf.Lerp(leanF, Mathf.Clamp(wantF, -8f, 12f), 4f * dt);
             leanS = Mathf.Lerp(leanS, Mathf.Clamp(wantS, -15f, 15f), 4f * dt);
-            pos = new Vector3(sway, dip - crouchDrop, surge);
-            rot = Quaternion.Euler(leanF, yaw, leanS + roll);
+            pos = new Vector3(sway * calm, dip * calm - crouchDrop, surge * calm);
+            rot = Quaternion.Euler(leanF, yaw * calm, leanS + roll * calm);
             scale = Vector3.one;
 
             Vector3 right = body.right, up = body.up, fwd = body.forward;
@@ -321,8 +327,8 @@ namespace MonsterFramework
             {
                 float u = n > 1 ? i / (float)(n - 1) : 1f;
                 float a = Mathf.Lerp(0.04f, 0.14f, u);
-                float wave = a * Mathf.Sin(p - 0.6f * i) * Mathf.Rad2Deg * Mathf.Lerp(0.35f, 1f, moving);
-                float side = 0.1f * Mathf.Sin(p + Mathf.PI - 0.5f * i) * Mathf.Rad2Deg * moving;
+                float wave = a * Mathf.Sin(p - 0.6f * i) * Mathf.Rad2Deg * Mathf.Lerp(0.35f, 1f, moving) * calm;
+                float side = 0.1f * Mathf.Sin(p + Mathf.PI - 0.5f * i) * Mathf.Rad2Deg * moving * calm;
                 Turn(spine[i], (right, spineSign * (curl[i] + wave + (i == 0 ? heave : 0f))), (fwd, spineSideSign * side));
             }
 
@@ -334,8 +340,8 @@ namespace MonsterFramework
                 float swing = 0.2f * Mathf.Sin(q) * Mathf.Rad2Deg * Mathf.Lerp(0.3f, 1f, moving);
                 float flutter = Mathf.Atan2(0.015f * H * Mathf.Sin(2f * p + 1.3f * s), 0.35f * H) * Mathf.Rad2Deg;
                 float ellipseUp = Mathf.Atan2(0.06f * H * Mathf.Cos(q), 0.35f * H) * Mathf.Rad2Deg * moving;
-                Turn(arm[s], (right, armSign[s] * (swing + flutter)));
-                Turn(fore[s], (right, elbowSign[s] * (elbowBase[s] + ellipseUp)));
+                Turn(arm[s], (right, armSign[s] * ((swing + flutter) * calm + StrikeArms * Strike)));
+                Turn(fore[s], (right, elbowSign[s] * ((elbowBase[s] + ellipseUp) * (1f - 0.8f * reach))));
                 Turn(hand[s], (right, wristSign[s] * 20f));
             }
 

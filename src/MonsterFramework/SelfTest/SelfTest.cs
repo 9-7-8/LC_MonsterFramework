@@ -716,6 +716,13 @@ namespace MonsterFramework
                 Fact($"visual {vis != null}, model {model != null}, motion {mo != null}, animators {anims}, children {(vis != null ? vis.childCount : -1)}");
                 Check(model != null && mo != null, "the model is in it and Motion moves it");
                 Check(anims == 0, "no animator was left on the model");
+                {   // 0.1.19: MonsterSpec.Strike's curve
+                    var big = new Strike { Seconds = 0.6f, Windup = 0.3f };
+                    float peak = 0f; for (float t = 0f; t < 0.6f; t += 0.005f) peak = Mathf.Max(peak, big.At(t));
+                    Check(Mathf.Abs(Strike.Default.At(0.1f) - Mathf.Sin(0.25f * Mathf.PI)) < 1e-4f && Strike.Default.At(0.45f) == 0f
+                        && big.At(0.1f) < 0f && peak > 0.98f && big.At(0.6f) == 0f,
+                        "a strike's curve: the default is the old lunge; a windup draws back, then peaks, then rests", $"windup at 0.1 s {big.At(0.1f):0.00}, peak {peak:0.00}");
+                }
                 Check(Object.FindObjectsOfType<EnemyAI>().Contains(m), "other mods can find it (FindObjectsOfType)");
                 Check(model != null && model.gameObject.activeInHierarchy && model.GetComponentsInChildren<Renderer>().Count(r => r.enabled) >= 5, "the model is shown", model != null ? $"{model.GetComponentsInChildren<Renderer>().Length} parts showing" : "none");
                 // stand 4.5 m from it, in the open where possible

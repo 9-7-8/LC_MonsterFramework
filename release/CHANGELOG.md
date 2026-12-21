@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.19
+- New MonsterSpec.Strike: a monster can have a bigger strike than the small default lunge: how far it lunges, how far
+  it pitches forward, how long it takes, an optional draw-back before it strikes, and (Shuffle rigs) an arm swing. With
+  the Shuffle gait the gait's own sway and swing give way while it strikes, so the strike isn't lost in the shuffle.
+  Monsters without one look exactly as before.
+- New Api.Strike(monster): plays the strike for everyone, for a mechanic's own attacks (on other monsters, say).
+
 ## 0.1.18
 - Loads faster in big packs. Looking up other mods' types no longer searches every type of every loaded mod each time.
 

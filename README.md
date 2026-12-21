@@ -53,6 +53,7 @@ turns it around by itself; `ModelTurn` turns it by hand.
 | `HiddenMaterials` | none | Materials not drawn at all, by their whole name or its end, case ignored (helper shapes that came out solid). |
 | `Health` | 3 | Hits to kill it with a shovel. Setting. |
 | `Damage`, `AttackCooldown` | 30, 1.2 s | Damage per hit on a player (100 = full health). Setting. |
+| `Strike` | null (0.35 m, 18°, 0.4 s) | The strike when it hits (0.1.19): `new Strike { Distance, Angle, Seconds, Windup, Arms }`. `Windup` (0-0.6 of the time) draws back first, then strikes fast and recovers slower; `Arms` swings a Shuffle rig's upper arms forward (degrees) and straightens its elbows. With `Gait.Shuffle` the gait's sway, twist, spine wave and arm swing give way while it strikes. Null keeps the old lunge, and a Shuffle monster without one moves exactly as before. |
 | `Speed`, `ChaseSpeed` | 3.5, 6.5 | Roaming and chasing speed. Setting (multiplier). |
 | `SightRange` | 20 m | How far it sees. It also notices anyone within 5 m whichever way it faces. |
 | `LoseSightAfter` | 6 s | A chase ends this long after it last saw its target. |
@@ -124,7 +125,8 @@ Hard-depend on `nine78.monsterframework`. Best-effort stability: documented, may
 - The shared damage system: `Damage(enemy, amount, by)`, `Heal(enemy, amount)`, `HealthOf`, `MaxHealthOf`.
 - Events: `MonsterSpawned`, `MonsterHurt(monster, damage, by)`, `MonsterKilled`, `PlayerHit(monster, player, damage)`.
   A listener that throws is logged and skipped.
-- Sounds: `PlaySound(enemy, event)`. Prey: `IsPrey(enemy)`.
+- Sounds: `PlaySound(enemy, event)`. Prey: `IsPrey(enemy)`. Strikes: `Strike(enemy)` plays its `Strike` for everyone (for a
+  mechanic's own attacks; hits on players strike by themselves).
 - `MonsterAI` (the monster): `Type`, `Mechanic`, `MaxHealth`, `Target`, `SpeedBoost`, `PlaySound(event)`, `SendToAll`, `SendToServer`.
 
 ## How it works

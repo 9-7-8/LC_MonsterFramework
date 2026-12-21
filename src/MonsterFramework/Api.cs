@@ -68,6 +68,11 @@ namespace MonsterFramework
         public int Damage = 30;
         /// <summary>Seconds between its hits on the same player.</summary>
         public float AttackCooldown = 1.2f;
+        /// <summary>The strike it makes when it hits (0.1.19): how far it lunges, how far it pitches forward, how long it takes,
+        /// a draw-back first, and (Shuffle rigs) how far its arms swing out. Null = the framework's small lunge, as before
+        /// (0.35 m and 18° over 0.4 s). With Gait.Shuffle the gait's own sway and swing give way to it while it strikes, so
+        /// a bigger strike reads on a hunched shuffler.</summary>
+        public Strike Strike;
         /// <summary>Walking and chasing speed (a player walks at about 4.6, sprints at about 7).</summary>
         public float Speed = 3.5f, ChaseSpeed = 6.5f;
         /// <summary>How far it sees players, in metres.</summary>
@@ -146,6 +151,41 @@ namespace MonsterFramework
 
     /// <summary>Monster Framework's public API: register monsters, and the shared damage system (health, hurting, healing,
     /// events). Best effort stability: documented, may change before 1.0. Hard-depend on "nine78.monsterframework".</summary>
+    /// <summary>A monster's strike when it hits (<see cref="MonsterSpec.Strike"/>). Distances in metres, angles in degrees.
+    /// The defaults are the framework's own small lunge.</summary>
+    public class Strike
+    {
+        /// <summary>How far the body moves forward at the strike's peak.</summary>
+        public float Distance = 0.35f;
+        /// <summary>How far the body pitches forward at the peak.</summary>
+        public float Angle = 18f;
+        /// <summary>The whole move, draw-back and recovery included.</summary>
+        public float Seconds = 0.4f;
+        /// <summary>The share of <see cref="Seconds"/> spent drawing back before it strikes (0 to 0.6; 0 = a plain lunge out and
+        /// back). Drawn back about a third of the strike, then fast out, then a slower recovery.</summary>
+        public float Windup = 0f;
+        /// <summary>Shuffle rigs: degrees its upper arms swing forward at the peak (its elbows straighten with it); 0 = none.</summary>
+        public float Arms = 0f;
+
+        internal static readonly Strike Default = new Strike();
+
+        /// <summary>How far into the strike it is at <paramref name="t"/> seconds: 0 at rest, 1 at the peak, below 0 while it
+        /// draws back. The default (no windup) is the old sin curve.</summary>
+        internal float At(float t)
+        {
+            float T = Mathf.Max(0.05f, Seconds);
+            if (t < 0f || t >= T) return 0f;
+            float u = t / T, w = Mathf.Clamp(Windup, 0f, 0.6f);
+            if (w <= 0f) return Mathf.Sin(u * Mathf.PI);
+            float hit = w + (1f - w) * 0.25f;                                      // the fast part ends here, at the peak
+            if (u < w) return -0.35f * Smooth(u / w);
+            if (u < hit) { float x = (u - w) / (hit - w); return Mathf.Lerp(-0.35f, 1f, 1f - (1f - x) * (1f - x)); }
+            return 1f - Smooth((u - hit) / (1f - hit));
+        }
+
+        static float Smooth(float x) { x = Mathf.Clamp01(x); return x * x * (3f - 2f * x); }
+    }
+
     public static class Api
     {
         public static string Version => Plugin.Version;
@@ -168,6 +208,10 @@ namespace MonsterFramework
 
         /// <summary>Heal a framework monster (owner's computer; the others follow with the next hit or death).</summary>
         public static void Heal(EnemyAI monster, int amount) { if (monster is MonsterAI m && !m.isEnemyDead) m.enemyHP = Mathf.Min(m.MaxHealth, m.enemyHP + Mathf.Max(0, amount)); }
+
+        /// <summary>Make a framework monster strike (its <see cref="MonsterSpec.Strike"/>) for everyone to see, from any computer:
+        /// for a mechanic's own attacks (on another monster, say). Its hits on players strike by themselves. (0.1.19)</summary>
+        public static void Strike(EnemyAI monster) { if (monster is MonsterAI m && !m.isEnemyDead) { m.Motion?.Lunge(); Net.Lunge(m); } }
 
         /// <summary>Play one of a framework monster's sounds by event name, from the monster, for everyone (any computer).</summary>
         public static void PlaySound(EnemyAI monster, string soundEvent) { if (monster is MonsterAI m) m.PlaySound(soundEvent); }
