@@ -16,7 +16,7 @@ namespace ViroxDrone
     [BepInDependency(MonsterFramework.Plugin.Guid)]
     public class Plugin : BaseUnityPlugin
     {
-        public const string Guid = "nine78.viroxdrone", Name = "Virox Drone", Version = "0.1.3";
+        public const string Guid = "nine78.viroxdrone", Name = "Virox Drone", Version = "0.1.4";
         internal static ManualLogSource Log;
         internal static ConfigEntry<int> MaxDrones, DronesPerBody;
         internal static ConfigEntry<bool> FleeFromMonsters;
@@ -72,7 +72,7 @@ namespace ViroxDrone
             {
                 Name = "Virox Drone",
                 Model = bundle.LoadAsset<GameObject>("Monster"),
-                ModelScale = 0.02f,                    // the model is about 50 units tall: 0.02 makes it about 1 m (Duet's design); check the size the framework logs
+                ModelScale = 0.025f,                   // the model is about 50 units tall: 0.025 makes it about 1.25 m (0.1.4, her ask 2026-12-20: "too short, make them about 25% taller"; was 0.02, Duet's design); check the size the framework logs
                 Health = 2,                            // [her choice] two shovel hits, like a hoarding bug or a snare flea
                 Damage = 10,                           // [her choice] a tenth of a player's health per sting
                 AttackCooldown = 1.2f,

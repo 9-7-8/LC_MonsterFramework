@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.4
+- Drones are about 25% taller: about 1.25 m instead of 1 m.
+
 ## 0.1.3
 - The first Virox Drone of a session no longer freezes the game (about 20 s in a 260-mod pack): looking up the mods it works with no longer searches every type of every loaded mod each time.
 
