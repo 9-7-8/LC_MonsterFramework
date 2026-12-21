@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.8
+- Drones walk around landmines while they're calm (wandering, following, going to a body), and give up a goal they could
+  only reach over one. New setting Wandering / AvoidMines (on).
+- Drones run from turrets that could shoot them: within 30 m, in a clear line, and in the turret's sweep or with the
+  turret already charging or firing. New setting Swarm / FleeFromTurrets (on).
+- Traps that can't shoot (the Vile Vending Machine and the like) are still ignored, as in 0.1.5.
+
 ## 0.1.7
 - All its sounds are in: the sting, being hurt, stunned, moving, fleeing, rallying, following, hunting, spawning and bursting, plus two more notice and idle sounds. Until now only its idle, notice, death and resurrection sounds were packed in.
 

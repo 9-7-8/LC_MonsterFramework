@@ -16,7 +16,7 @@ namespace ViroxDrone
     [BepInDependency(MonsterFramework.Plugin.Guid)]
     public class Plugin : BaseUnityPlugin
     {
-        public const string Guid = "nine78.viroxdrone", Name = "Virox Drone", Version = "0.1.7";
+        public const string Guid = "nine78.viroxdrone", Name = "Virox Drone", Version = "0.1.8";
         internal static ManualLogSource Log;
         internal static ConfigEntry<int> MaxDrones, DronesPerBody;
         internal static ConfigEntry<bool> FleeFromMonsters;
@@ -26,7 +26,7 @@ namespace ViroxDrone
         internal static ConfigEntry<bool> GlowLight, LeaveFacility, OtherMonstersHunt, OtherBodies, RaiseDrones, Corpses;
         internal static ConfigEntry<float> DronesPerDanger, SwarmRange, SwarmSight, FightBase, FightPerDanger, FightCallRange;
         internal static ConfigEntry<int> SwarmToHuntPlayers, MonsterSting;
-        internal static ConfigEntry<bool> FollowOthers, FleeFromPlayers, HuntMonsters;
+        internal static ConfigEntry<bool> FollowOthers, FleeFromPlayers, HuntMonsters, FleeFromTurrets, AvoidMines;
 
         void Awake()
         {
@@ -49,6 +49,9 @@ namespace ViroxDrone
             SwarmRange = Config.Bind("Swarm", "SwarmRange", 15f, new ConfigDescription("Drones this close together count as one swarm when deciding whether to run from a player.", new AcceptableValueRange<float>(3f, 60f)));
             FleeFromPlayers = Config.Bind("Swarm", "FleeFromPlayers", true, "Drones run from a player (and don't sting) until the swarm is big enough (SwarmToHuntPlayers).");
             FleeFromMonsters = Config.Bind("Swarm", "FleeFromMonsters", true, "The whole swarm runs from a monster it isn't enough to kill (fewer drones near than it needs to fight it, FightBase + FightPerDanger x its danger), and from any monster that can't be killed, whatever its size. A fight that turns (drones die) becomes a retreat.");
+            // 0.1.8, her words 2026-12-20: "Drones while calmly walking should avoid walking into landmines and should flee from turrets"
+            FleeFromTurrets = Config.Bind("Swarm", "FleeFromTurrets", true, "The swarm runs from a turret that could shoot it: within 30 m, in a clear line, and in the turret's sweep or the turret already charging or firing. (Traps that can't shoot, like the Vile Vending Machine, are still ignored.)");
+            AvoidMines = Config.Bind("Wandering", "AvoidMines", true, "A calm drone (walking about, following, going to a body) walks around landmines, and gives up a goal it can only reach over one. A running or fighting drone doesn't look.");
             SwarmToHuntPlayers = Config.Bind("Swarm", "SwarmToHuntPlayers", 5, new ConfigDescription("Drones it takes, within SwarmRange, before they chase players instead of running.", new AcceptableValueRange<int>(1, 30)));
             HuntMonsters = Config.Bind("Swarm", "HuntMonsters", true, "A swarm big enough to win attacks other monsters it sees; their corpses become more drones. The host's setting counts.");
             FightBase = Config.Bind("Swarm", "FightBase", 1f, new ConfigDescription("Drones needed to attack a monster: this, plus FightPerDanger for each drone its corpse would make (a snare flea 1, a Nutcracker 3). Defaults: a snare flea 3, a Hoarding bug 5, a Nutcracker 7.", new AcceptableValueRange<float>(0f, 30f)));

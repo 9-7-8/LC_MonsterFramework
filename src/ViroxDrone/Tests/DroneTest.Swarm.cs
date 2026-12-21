@@ -330,6 +330,8 @@ namespace ViroxDrone.Tests
                 if (Wants(19)) { yield return Clean(); yield return SwarmFleeTest(); }
                 if (Wants(20)) { yield return Clean(); yield return TrapTest(); }
                 if (Wants(21)) { yield return Clean(); yield return StingTest(); }
+                if (Wants(22)) { yield return Clean(); yield return MineTest(); }
+                if (Wants(23)) { yield return Clean(); yield return TurretTest(); }
                 if (Wants(17)) { yield return Clean(); yield return StressTest(); }
                 Plugin.FleeFromPlayers.Value = flee; Plugin.HuntMonsters.Value = hunt; Plugin.FollowOthers.Value = follow; Plugin.FleeFromMonsters.Value = fleeMon;
             }

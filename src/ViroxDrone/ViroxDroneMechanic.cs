@@ -102,6 +102,11 @@ namespace ViroxDrone
         bool Decide()
         {
 #endif
+            return AvoidMines(DecideCore());   // 0.1.8: a calm drone's way is kept clear of landmines (ViroxDroneMechanic.Hazards.cs)
+        }
+
+        bool DecideCore()
+        {
             if (Monster.isEnemyDead) return false;
             if (Monster.currentBehaviourStateIndex == FleeState) { if (channelEnd > 0f) StopChannel(); return false; }
             TakeHuntersHits();
@@ -451,6 +456,7 @@ namespace ViroxDrone
                 model.localPosition = modelRest + Vector3.up * lift;
             }
             if (Monster.IsOwner && channelEnd > 0f && Monster.stunNormalizedTimer > 0f) StopChannel();
+            GuardMines();
             float glow = 1f + 0.15f * Mathf.Sin(now * 1.3f + phase);
             if (channelPlayer >= 0)
             {

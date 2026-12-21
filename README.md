@@ -56,6 +56,13 @@ volume. The host's settings count.
   With Extermination Crew 0.4.20+ its `Api.IsTrap(EnemyType)` decides (by reflection, no reference); without it, the AI
   classes EC lists (Vile Vending Machine, Spark Tower, Tour Bus, Don't Touch Me, the Doctor's brain, the growths) or a mob
   with no NavMeshAgent. Design test 20: a body beside a Vile Vending Machine, three drones: none runs, the body is raised.
+- Map hazards (0.1.8, `ViroxDroneMechanic.Hazards.cs`): 0.1.5's trap rule is about mobs (EnemyAI) that can't move; it
+  stays. The game's `Landmine` and `Turret` are map objects, never covered by it, and are handled by name. Landmines
+  (`Wandering/AvoidMines`): after each decision a calm drone's path (no flee, no chase, no fight) is checked; a segment
+  within 1.6 m of a live mine gets a detour point beside the mine (past it, level with it, either side; reachable without
+  passing a mine), held every frame; no detour = the goal is given up; a per-frame guard stops it 0.9 m short. Turrets
+  (`Swarm/FleeFromTurrets`): live, within 30 m, clear line from its centre, and inside rotationRange + 15° of its facing
+  or charging/firing/berserk -> SwarmFlee from it. Design tests 22 (mine detour) and 23 (turret flee).
 - The sting (0.1.6): `MonsterSpec.Strike` (Monster Framework 0.1.19): draws back 35% of 0.55 s, then 0.6 m forward,
   pitched 30°, arms 50° forward; the Shuffle gait gives way while it strikes. `Api.Strike` plays it on monster stings too.
 - Swarm decisions run on the drone's owner five times a second; threat scans twice a second, plus at once on a hit.

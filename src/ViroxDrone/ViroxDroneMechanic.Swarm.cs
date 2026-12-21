@@ -161,6 +161,9 @@ namespace ViroxDrone
                 if (Time.time >= nextCall) { nextCall = Time.time + 1f; CallIn(p.transform.position, null); }
                 return true;   // the framework's chase moves it
             }
+            // 0.1.8: a turret that could shoot it (in reach, in a clear line, in its sweep or already firing): the swarm runs
+            var turret = TurretThreat();
+            if (turret != null) { if (fightTarget != null) EndFight(); SwarmFlee(turret.centerPoint.position); return true; }
             // a monster it isn't enough to kill, or one that can't be killed: the whole swarm runs (the user 2026-12-17: "The swarm
             // should also all flee from anything they're not enough to kill")
             if (Plugin.FleeFromMonsters.Value)
