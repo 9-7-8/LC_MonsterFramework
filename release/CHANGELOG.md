@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.10
+- Calm drones also walk around Lethal Anomalies' Tour Bus, which explodes when touched: they keep a couple of metres clear
+  of its whole body, the same way as around landmines (part of Wandering / AvoidMines). Otherwise the bus is still
+  ignored: drones don't run from it or fight it.
+
 ## 0.1.9
 - Drones run from modded traps that attack from a distance, the same way as from turrets: Lethal Anomalies' Spark Tower,
   when they're within its range and in a clear line from it. New setting Swarm / FleeFromRangedTraps (on). Traps that

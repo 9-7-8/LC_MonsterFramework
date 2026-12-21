@@ -16,7 +16,7 @@ namespace ViroxDrone
     [BepInDependency(MonsterFramework.Plugin.Guid)]
     public class Plugin : BaseUnityPlugin
     {
-        public const string Guid = "nine78.viroxdrone", Name = "Virox Drone", Version = "0.1.9";
+        public const string Guid = "nine78.viroxdrone", Name = "Virox Drone", Version = "0.1.10";
         internal static ManualLogSource Log;
         internal static ConfigEntry<int> MaxDrones, DronesPerBody;
         internal static ConfigEntry<bool> FleeFromMonsters;
@@ -53,7 +53,7 @@ namespace ViroxDrone
             FleeFromTurrets = Config.Bind("Swarm", "FleeFromTurrets", true, "The swarm runs from a turret that could shoot it: within 30 m, in a clear line, and in the turret's sweep or the turret already charging or firing. (Traps that can't shoot, like the Vile Vending Machine, are still ignored.)");
             // 0.1.9, her answer 2026-12-20: modded traps that attack from a distance are fled like turrets
             FleeFromRangedTraps = Config.Bind("Swarm", "FleeFromRangedTraps", true, "The swarm runs from a trap mob that attacks from a distance (Lethal Anomalies' Spark Tower) when it's within that trap's range and in a clear line from it. Traps that only hurt what touches them, like the Vile Vending Machine, are still ignored.");
-            AvoidMines = Config.Bind("Wandering", "AvoidMines", true, "A calm drone (walking about, following, going to a body) walks around landmines, and gives up a goal it can only reach over one. A running or fighting drone doesn't look.");
+            AvoidMines = Config.Bind("Wandering", "AvoidMines", true, "A calm drone (walking about, following, going to a body) walks around landmines and Lethal Anomalies' Tour Bus (a bomb set off by touch), and gives up a goal it can only reach past one. A running or fighting drone doesn't look.");
             SwarmToHuntPlayers = Config.Bind("Swarm", "SwarmToHuntPlayers", 5, new ConfigDescription("Drones it takes, within SwarmRange, before they chase players instead of running.", new AcceptableValueRange<int>(1, 30)));
             HuntMonsters = Config.Bind("Swarm", "HuntMonsters", true, "A swarm big enough to win attacks other monsters it sees; their corpses become more drones. The host's setting counts.");
             FightBase = Config.Bind("Swarm", "FightBase", 1f, new ConfigDescription("Drones needed to attack a monster: this, plus FightPerDanger for each drone its corpse would make (a snare flea 1, a Nutcracker 3). Defaults: a snare flea 3, a Hoarding bug 5, a Nutcracker 7.", new AcceptableValueRange<float>(0f, 30f)));
