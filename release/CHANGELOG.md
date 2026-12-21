@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.7
+- All its sounds are in: the sting, being hurt, stunned, moving, fleeing, rallying, following, hunting, spawning and bursting, plus two more notice and idle sounds. Until now only its idle, notice, death and resurrection sounds were packed in.
+
 ## 0.1.6
 - A sting you can see: the drone draws back, then jabs forward with its body pitched down and its arms flung out, and
   its shuffle stops for that moment so the strike reads. Also when it stings another monster. Needs Monster Framework

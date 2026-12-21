@@ -5,14 +5,14 @@
     <RootNamespace>ViroxDrone</RootNamespace>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
-    <Version>0.1.6</Version>
+    <Version>0.1.7</Version>
     <!-- no debug file: it would put this PC's folder path inside the DLL -->
     <DebugType>none</DebugType>
     <DebugSymbols>false</DebugSymbols>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <GameManaged>C:\Program Files (x86)\Steam\steamapps\common\Lethal Company\Lethal Company_Data\Managed</GameManaged>
     <!-- the soft dependencies, only read from (never written to) the Extermination Company Modpack profile (was Friends Pack); not shipped -->
-    <Pack>$(APPDATA)\Thunderstore Mod Manager\DataFolder\LethalCompany\profiles\Extermination Company Modpack</Pack>
+    <Pack Condition="'$(Pack)' == ''">$(APPDATA)\Thunderstore Mod Manager\DataFolder\LethalCompany\profiles\Extermination Company Modpack</Pack>
   </PropertyGroup>
   <ItemGroup Condition="'$(Configuration)' != 'Debug'">
     <Compile Remove="Tests/**" />
