@@ -5,11 +5,9 @@ DESIGN.md
 # test runs (never public)
 work/
 # builds
-src/**/bin/
-src/**/obj/
 **/__pycache__/
-release/*.zip
+**/release/*.zip
 work/
 **/bin/
 **/obj/
-example/*.zip
+**/example/*.zip
