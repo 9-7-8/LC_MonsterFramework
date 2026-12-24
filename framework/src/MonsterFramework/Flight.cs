@@ -51,6 +51,7 @@ namespace MonsterFramework
             ai.serverPosition = at;
             vel = Vector3.zero;
             Target = at;
+            ai.Motion?.Teleported();
         }
 
         /// <summary>The height of the ground (or anything solid) under a point, or negative infinity over a drop with nothing below.</summary>

@@ -18,7 +18,7 @@ namespace MonsterFramework
     [BepInDependency(Hooks.EcdaGuid, BepInDependency.DependencyFlags.SoftDependency)]
     public class Plugin : BaseUnityPlugin
     {
-        public const string Guid = "nine78.monsterframework", Name = "Monster Framework", Version = "0.1.20";
+        public const string Guid = "nine78.monsterframework", Name = "Monster Framework", Version = "0.1.21";
         internal const string Description = "A base for monster mods: health, damage, spawns and settings for every monster built on it, with Coroner and Extermination Crew support.";
         internal static ManualLogSource Log;
         internal static Plugin Instance;

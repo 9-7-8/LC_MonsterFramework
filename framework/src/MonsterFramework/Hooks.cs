@@ -119,6 +119,24 @@ namespace MonsterFramework
         internal static int HunterTier(EnemyAI e) => HTier(e);
         [MethodImpl(MethodImplOptions.NoInlining)] static bool HCounts(EnemyAI e) => ExterminationCrew.Api.Counts(e);
         [MethodImpl(MethodImplOptions.NoInlining)] static int HTier(EnemyAI e) => ExterminationCrew.Api.Tier(e);
+        /// <summary>One of Extermination Crew's own settings as the running game has it (null: not installed, or no such setting
+        /// in its version). Read through BepInEx, so nothing of EC's is needed at build time.</summary>
+        internal static object HunterSetting(string section, string key)
+        {
+            if (!Chainloader.PluginInfos.TryGetValue(HunterGuid, out var info) || info?.Instance == null) return null;
+            var cfg = info.Instance.Config;
+            var def = cfg.Keys.FirstOrDefault(k => k.Section == section && k.Key == key);
+            return def != null ? cfg[def].BoxedValue : null;
+        }
+        /// <summary>Did Extermination Crew see this monster come out of a vent (its API since 0.4.44, by reflection; null: an
+        /// older version without it).</summary>
+        internal static bool? HunterFromVent(EnemyAI e)
+        {
+            if (!Has(HunterGuid)) return null;
+            var m = HarmonyLib.AccessTools.Method("ExterminationCrew.Api:CameFromVent", new[] { typeof(EnemyAI) });
+            return m != null ? (bool?)(bool)m.Invoke(null, new object[] { e }) : null;
+        }
+        internal static string HunterVersion => Chainloader.PluginInfos.TryGetValue(HunterGuid, out var info) ? info?.Metadata?.Version?.ToString() : null;
         internal static bool CoronerHas(MonsterType t) => Has(CoronerGuid) && causes.ContainsKey(CoronerKey(t));
         internal static string CoronerLineNow(MonsterType t) => Has(CoronerGuid) && causes.TryGetValue(CoronerKey(t), out var c) ? CStr(c) : null;
         [MethodImpl(MethodImplOptions.NoInlining)] static string CStr(object c) => Coroner.API.StringifyCauseOfDeath((Coroner.AdvancedCauseOfDeath)c, null);

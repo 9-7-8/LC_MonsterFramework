@@ -93,6 +93,13 @@ namespace MonsterFramework
         public void Lunge() => lungeAt = Time.time;
         /// <summary>It was hit.</summary>
         public void Flinch() => flinchAt = Time.time;
+        /// <summary>It was put somewhere at once (Flight.Place): that jump isn't movement, so it neither pitches, banks nor
+        /// leans from it (0.1.21: a flier placed 30 m lower was still nosed down about 50 degrees most of a second later).</summary>
+        internal void Teleported()
+        {
+            lastPos = transform.position; lastYaw = transform.eulerAngles.y;
+            climb = 0f; speed = 0f; turn = 0f; accel = 0f; prevSpeed = 0f;
+        }
         /// <summary>Where the head looks when it isn't after a player (a mechanic's own target, such as another monster); null = ahead.</summary>
         public Vector3? LookAt { get; set; }
         /// <summary>It died.</summary>

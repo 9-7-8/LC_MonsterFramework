@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.21
+- A flier put somewhere at once (Flight.Place) no longer pitches, banks or leans from the jump: the Goss Eel appeared on
+  its ring nosed down and banked for about a second.
+- Self-test (Debug builds only): with Extermination Crew, the test monsters come out of a vent the way the game spawns
+  them (EC 0.4.44 and later count only vent spawns), then start on their test spot. EC's count is judged by its own
+  settings: a monster not from a vent while Counting/VentSpawnsOnly is on is a SKIP, not a FAIL, and anything EC can't
+  answer is a SKIP too. The body checks follow EC's Bodies/KillsLeaveBodies and NoBody: with bodies off, no body passes.
+  Fliers get room for their pitch and bank in the "drawn mesh stands on the monster's spot" check (walkers keep the old
+  limits), and a new check compares each monster's hitbox with its drawn mesh at rest. Lines "MF SKIP"; the summary
+  and mf-selftest.txt count the skips.
+
 ## 0.1.20
 - Flying monsters: MonsterSpec.Flies, FlightClearance and TurnRate, and Monster.Flight (FlyTo, Hover, Clearance, Altitude,
   Velocity, Place, Flight.GroundBelow). A flier needs no navigation mesh: it climbs over what's ahead, keeps above the

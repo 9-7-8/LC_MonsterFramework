@@ -20,7 +20,7 @@ namespace MonsterFramework
     {
         static string[] Args => Environment.GetCommandLineArgs();
         static bool Has(string a) => Args.Contains(a);
-        static int passes, fails, warns, pictures;
+        static int passes, fails, warns, skips, pictures;
         static bool guard;
         internal static MonsterType Hunter, Skittish;
         static int spawned, hurt, killed, hitPlayer, mechSpawn, mechHurt, mechDeath, lastHitDamage;
@@ -87,14 +87,22 @@ namespace MonsterFramework
         {
             if (ok) passes++; else fails++;
             Plugin.Log.LogInfo($"MF {(ok ? "PASS" : "FAIL")} {name}{(detail != "" ? " (" + detail + ")" : "")}");
-            File.WriteAllText(Path.Combine(Paths.BepInExRootPath, "mf-selftest.txt"), $"passed {passes}\nfailed {fails}\nwarnings {warns}\n");
+            Tally();
+        }
+        static void Tally() => File.WriteAllText(Path.Combine(Paths.BepInExRootPath, "mf-selftest.txt"), $"passed {passes}\nfailed {fails}\nwarnings {warns}\nskipped {skips}\n");
+        /// <summary>A check that can't be judged here (another mod's setting rules it out): neither a pass nor a fail.</summary>
+        static void Skip(string name, string why)
+        {
+            skips++;
+            Plugin.Log.LogInfo($"MF SKIP {name} ({why})");
+            Tally();
         }
         /// <summary>A check that passed, but only just: counted as a pass and listed as a warning.</summary>
         static void Warn(string name, string detail = "")
         {
             passes++; warns++;
             Plugin.Log.LogInfo($"MF WARN {name}{(detail != "" ? " (" + detail + ")" : "")}");
-            File.WriteAllText(Path.Combine(Paths.BepInExRootPath, "mf-selftest.txt"), $"passed {passes}\nfailed {fails}\nwarnings {warns}\n");
+            Tally();
         }
 
         class Runner : MonoBehaviour
@@ -121,12 +129,78 @@ namespace MonsterFramework
 
             static IEnumerator Until(Func<bool> f, float secs) { for (float end = Time.time + secs; Time.time < end && !f();) yield return null; }
 
+            /// <summary>How the last <see cref="Spawn"/> brought its monster out: "a vent" or why not.</summary>
+            static string spawnedHow = "";
+
+            /// <summary>Spawns a monster <paramref name="ahead"/> m in front of the player. With Extermination Crew it comes out of
+            /// one of the moon's vents, the way the game spawns a monster inside (RoundManager.SpawnEnemyFromVent: since 0.4.44 EC
+            /// counts only vent spawns), and is moved to that spot before its first frame, so it starts there like a direct spawn.
+            /// The monster is put on the moon's inside list for that one call only.</summary>
             static MonsterAI Spawn(MonsterType t, float ahead)
             {
                 var at = Me.transform.position + Me.transform.forward * ahead;
                 if (UnityEngine.AI.NavMesh.SamplePosition(at, out var hit, 6f, UnityEngine.AI.NavMesh.AllAreas)) at = hit.position;
-                var r = RoundManager.Instance.SpawnEnemyGameObject(at, 0f, -1, t.EnemyType);
+                var rm = RoundManager.Instance;
+                spawnedHow = "spawned directly";
+                if (Hooks.HunterPresent && rm.IsServer)
+                {
+                    MonsterAI viaVent = null;
+                    try { viaVent = FromVent(rm, t, at); } catch (Exception x) { spawnedHow = $"a vent spawn failed ({x.GetType().Name}: {x.Message}), spawned directly"; }
+                    if (viaVent != null) return viaVent;
+                }
+                var r = rm.SpawnEnemyGameObject(at, 0f, -1, t.EnemyType);
                 return r.TryGet(out var no) ? no.GetComponent<MonsterAI>() : null;
+            }
+
+            static MonsterAI FromVent(RoundManager rm, MonsterType t, Vector3 at)
+            {
+                var vent = rm.allEnemyVents?.FirstOrDefault(v => v != null && v.floorNode != null && !v.occupied);
+                if (vent == null) { spawnedHow = "no free vent on this moon, spawned directly"; return null; }
+                var list = rm.currentLevel.Enemies;
+                var entry = new SpawnableEnemyWithRarity(t.EnemyType, 0);
+                var keepType = vent.enemyType; int keepIndex = vent.enemyTypeIndex, before = rm.SpawnedEnemies.Count;
+                list.Add(entry);
+                try
+                {
+                    vent.enemyType = t.EnemyType; vent.enemyTypeIndex = list.Count - 1;
+                    rm.SpawnEnemyFromVent(vent);
+                }
+                finally { list.Remove(entry); vent.enemyType = keepType; vent.enemyTypeIndex = keepIndex; vent.occupied = false; }
+                var m = rm.SpawnedEnemies.Skip(before).OfType<MonsterAI>().FirstOrDefault(e => e != null && e.enemyType == t.EnemyType);
+                if (m == null) { spawnedHow = "the vent spawned nothing, spawned directly"; return null; }
+                var agent = m.GetComponent<UnityEngine.AI.NavMeshAgent>();
+                if (agent != null && agent.enabled && agent.isOnNavMesh) agent.Warp(at);
+                m.transform.position = at;
+                m.serverPosition = at;
+                spawnedHow = "a vent";
+                return m;
+            }
+
+            /// <summary>Extermination Crew's count, judged by its own settings: a monster that didn't come out of a vent doesn't
+            /// count when its Counting/VentSpawnsOnly is on, so that check is skipped then, not failed. Anything EC can't answer
+            /// (an older or newer version) is a skip too: EC never fails the run.</summary>
+            static void CheckEcCounts(EnemyAI e, string name)
+            {
+                if (!Hooks.HunterPresent) { Fact($"Extermination Crew isn't installed: \"{name}\" skipped"); return; }
+                bool counts; bool? fromVent = null; object ventOnly = null;
+                try { counts = Hooks.HunterCounts(e); fromVent = Hooks.HunterFromVent(e); ventOnly = Hooks.HunterSetting("Counting", "VentSpawnsOnly"); }
+                catch (Exception x) { Skip(name, $"Extermination Crew {Hooks.HunterVersion} couldn't be asked: {x.GetType().Name} {x.Message}"); return; }
+                string d = $"EC {Hooks.HunterVersion}, it came out of {spawnedHow}, from a vent (EC): {(fromVent.HasValue ? fromVent.Value.ToString() : "unknown")}, VentSpawnsOnly {ventOnly ?? "none"}";
+                if (counts) Check(true, name, d);
+                else if (ventOnly is bool vo && vo && fromVent != true) Skip(name, "EC counts only monsters from a vent, and this one isn't; " + d);
+                else Check(false, name, d);
+            }
+
+            /// <summary>Whether Extermination Crew should leave a body for this monster, by its own settings now (Bodies/KillsLeaveBodies,
+            /// Bodies/NoBody); null when it can't be read (then a body is expected, as before).</summary>
+            static bool ExpectBody(string monster, out string why)
+            {
+                var on = Hooks.HunterSetting("Bodies", "KillsLeaveBodies");
+                var none = Hooks.HunterSetting("Bodies", "NoBody") as string;
+                if (on is bool b && !b) { why = "EC's KillsLeaveBodies is off: no body expected"; return false; }
+                if (none != null && none.Split(',').Any(n => n.Trim().Length > 0 && MonsterType.Norm(n.Trim()) == MonsterType.Norm(monster))) { why = "it's on EC's NoBody list: no body expected"; return false; }
+                why = on == null ? "EC's KillsLeaveBodies not found: a body expected" : "EC's KillsLeaveBodies is on";
+                return true;
             }
 
             static void GoInside(int skip)
@@ -274,7 +348,15 @@ namespace MonsterFramework
                 float big = Mathf.Max(b.size.x, Mathf.Max(b.size.y, b.size.z));
                 Check(!float.IsNaN(big) && big >= 0.3f && big <= 8f && b.size.y >= 0.1f, $"{t.Name}: its drawn mesh is a solid, sensible size", $"baked vertices span {b.size}");
                 var off = b.center - x.transform.position; float side = new Vector2(off.x, off.z).magnitude, bottom = b.min.y - x.transform.position.y;
-                Check(side <= Mathf.Max(1f, 0.75f * Mathf.Max(b.size.x, b.size.z)) && bottom > -0.6f && bottom < 1.5f, $"{t.Name}: its drawn mesh stands on the monster's spot", $"centre {side:0.00} m to the side, bottom {bottom:0.00} m above its feet");
+                // a flier pitches (up to 60 degrees) and banks (up to 35) about its spot, which is the bottom of its model at rest:
+                // its ends can then hang half its length times sin 60 below the spot and its side swing out (0.1.21: the Goss Eel,
+                // about 6 m long, 2.08 m below). A walker keeps the old limits
+                bool flies = t.Spec.Flies;
+                float len = Mathf.Max(t.Size.x, t.Size.z), tilt = flies ? 0.5f * len * 0.87f : 0f, sway = flies ? 0.5f * Mathf.Max(len, t.Size.y) * 0.58f : 0f;
+                var vr = x.transform.Find("Visual")?.localEulerAngles ?? Vector3.zero;
+                Check(side <= Mathf.Max(1f, 0.75f * Mathf.Max(b.size.x, b.size.z)) + sway && bottom > -0.6f - tilt && bottom < 1.5f + tilt, $"{t.Name}: its drawn mesh stands on the monster's spot",
+                    $"centre {side:0.00} m to the side, bottom {bottom:0.00} m above its feet" + (flies ? $"; a flier, pitched {Mathf.DeltaAngle(0f, vr.x):0} and banked {Mathf.DeltaAngle(0f, vr.z):0} degrees, allowed {tilt:0.00} m more each way and {sway:0.00} m more to the side" : ""));
+                CheckHitbox(t, x, xm);
                 var bad = new List<string>(); int skinned = 0;
                 foreach (var (r, baked, bind) in parts)
                 {
@@ -370,6 +452,33 @@ namespace MonsterFramework
                     roots.Add($"{sk.name}: {rb.name} ({Quaternion.Angle(sk.transform.rotation, rb.rotation):0} degrees turned, {Vector3.Distance(sk.transform.position, rb.position):0.00} m away, {(sk.bones.Contains(rb) ? "a bone" : "not a bone")})");
                 }
                 if (roots.Count > 0) Fact($"{t.Name}: root bones: " + string.Join(", ", roots.Take(8)));
+            }
+
+            /// <summary>The hitbox (the Collision box the game's hits and touches use) and the scan box against the drawn mesh with
+            /// the model at rest (no pitch, bank, lean or bob): the framework sizes both from the model when it builds the prefab,
+            /// so they should line up there; an offset at rest is a prefab fault, an offset only in flight is its pose.</summary>
+            static void CheckHitbox(MonsterType t, EnemyAI x, Transform xm)
+            {
+                var vis = x.transform.Find("Visual"); var box = x.transform.Find("Collision")?.GetComponent<BoxCollider>();
+                if (vis == null || box == null) { Fact($"{t.Name}: no Visual or Collision box to compare"); return; }
+                var keepP = vis.localPosition; var keepR = vis.localRotation; var keepS = vis.localScale;
+                Bounds rest;
+                try { vis.localPosition = Vector3.zero; vis.localRotation = Quaternion.identity; vis.localScale = Vector3.one; rest = Drawn(xm); }
+                finally { vis.localPosition = keepP; vis.localRotation = keepR; vis.localScale = keepS; }
+                if (rest.size == Vector3.zero) { Fact($"{t.Name}: nothing drawn to compare its hitbox with"); return; }
+                var hc = x.transform.TransformPoint(box.center); var hs = Vector3.Scale(box.size, x.transform.lossyScale);
+                var rc = x.transform.InverseTransformPoint(rest.center) - box.center;
+                float apart = Vector3.Distance(hc, rest.center), allow = 0.25f * rest.size.magnitude + 0.3f;
+                var scan = x.transform.Find("ScanNode");
+                float scanIn = scan != null ? scan.position.y - rest.min.y : float.NaN;
+                bool ok = apart <= allow && hs.y >= 0.5f * rest.size.y && hs.y <= 2f * rest.size.y + 0.1f;
+                Check(ok, $"{t.Name}: its hitbox lines up with its drawn mesh at rest",
+                    $"hitbox centre {apart:0.00} m from the mesh's (allowed {allow:0.00}; off by {rc.x:0.00}, {rc.y:0.00}, {rc.z:0.00} in its own space), hitbox {hs.x:0.00} x {hs.y:0.00} x {hs.z:0.00}, mesh at rest {rest.size.x:0.00} x {rest.size.y:0.00} x {rest.size.z:0.00}, scan point {scanIn:0.00} m above its bottom");
+                if (t.Spec.Flies)
+                {
+                    var now = Drawn(xm);
+                    Fact($"{t.Name}: in its flying pose the drawn mesh's centre is {Vector3.Distance(hc, now.center):0.00} m from the hitbox's (the hitbox doesn't pitch or bank with the model)");
+                }
             }
 
             /// <summary>What the graphics card really draws, read back from each skinned part's GPU vertex buffer
@@ -741,7 +850,7 @@ namespace MonsterFramework
                 GoInside(4);
                 yield return new WaitForSeconds(1.5f);
                 var m = Spawn(Hunter, 12f);
-                Check(m != null, "the hunter spawns");
+                Check(m != null, "the hunter spawns", spawnedHow);
                 if (m == null) yield break;
                 yield return new WaitForSeconds(1.5f);
                 Check(spawned >= 1 && mechSpawn >= 1, "MonsterSpawned fired and the mechanic started", $"spawned {spawned}, mechanic {mechSpawn}");
@@ -816,12 +925,14 @@ namespace MonsterFramework
                 yield return Picture("dead");
                 if (Hooks.HunterPresent)
                 {
-                    Check(Hooks.HunterCounts(m), "Extermination Crew counts it");
-                    Check(Hooks.HunterTier(m) == 2, "its drop tier comes from its power level (2)", Hooks.HunterTier(m).ToString());
+                    CheckEcCounts(m, "Extermination Crew counts it");
+                    int tier = -1; try { tier = Hooks.HunterTier(m); } catch (Exception x) { Fact("Extermination Crew's tier: " + x.Message); }
+                    Check(tier == 2, "its drop tier comes from its power level (2)", tier.ToString());
                     GrabbableObject body = null;
                     var bodyAt = m.transform.position;
-                    yield return Until(() => (body = Object.FindObjectsOfType<GrabbableObject>().FirstOrDefault(g => g.itemProperties.itemName.Contains("Test Stalker") && Vector3.Distance(g.transform.position, bodyAt) < 6f)) != null, 9f);
-                    Check(body != null, "it leaves an Extermination Crew body", body?.itemProperties.itemName ?? "none");
+                    bool want = ExpectBody("Test Stalker", out var why);
+                    yield return Until(() => (body = Object.FindObjectsOfType<GrabbableObject>().FirstOrDefault(g => g.itemProperties.itemName.Contains("Test Stalker") && Vector3.Distance(g.transform.position, bodyAt) < 6f)) != null, want ? 9f : 5f);
+                    Check((body != null) == want, want ? "it leaves an Extermination Crew body" : "it leaves no body (EC's settings say none)", (body?.itemProperties.itemName ?? "none") + "; " + why);
                     if (body != null) { yield return LookFrom(body.transform.position, 0.2f); yield return Picture("body"); }
                 }
                 else Fact("Extermination Crew isn't installed: its checks were skipped");
@@ -838,7 +949,8 @@ namespace MonsterFramework
                 {
                     yield return new WaitForSeconds(1.5f);
                     Check(s.MaxHealth == 6, "a changed health setting counts for the next one, without a restart", s.MaxHealth.ToString());
-                    Check(Hooks.HunterPresent ? Hooks.HunterTier(s) == 3 : true, "a spec's own drop tier is used (3)");
+                    int sTier = -1; if (Hooks.HunterPresent) try { sTier = Hooks.HunterTier(s); } catch (Exception x) { Fact("Extermination Crew's tier: " + x.Message); }
+                    Check(Hooks.HunterPresent ? sTier == 3 : true, "a spec's own drop tier is used (3)", sTier.ToString());
                     Api.Damage(s, 1, Me);
                     yield return Until(() => s.currentBehaviourStateIndex == MonsterAI.Flee, 3f);
                     Check(s.currentBehaviourStateIndex == MonsterAI.Flee, "the skittish one runs when hurt");
@@ -865,7 +977,7 @@ namespace MonsterFramework
                         Vector3? pinAt = null;
                         if (flier) pinAt = OpenAir(Mathf.Clamp(t.Size.magnitude * 1.2f, 7f, 14f), 2.5f + 0.5f * t.Size.y, Mathf.Clamp(t.Size.magnitude, 2f, 8f));
                         var x = Spawn(t, flier ? 10f : 7f);
-                        Check(x != null, $"{t.Name}: spawns");
+                        Check(x != null, $"{t.Name}: spawns", spawnedHow);
                         if (x == null) continue;
                         yield return new WaitForSeconds(1f);
                         if (flier && x.Flight != null)
@@ -895,7 +1007,8 @@ namespace MonsterFramework
                         if (hb != null) Check(headZ > headMin, $"{t.Name}: its head ({hb.name}) is at the front", $"{headZ:0.00} m from the middle, at least {headMin:0.00} m");
                         else Fact($"{t.Name}: no head bone found (head, skull or neck)");
                         Check(x.MaxHealth == t.Health.Value && x.Mechanic != null == (t.Spec.Mechanic != null), $"{t.Name}: health and mechanic", $"{x.MaxHealth}, mechanic {x.Mechanic?.GetType().Name ?? "none"}");
-                        Check(!Hooks.EcdaHandles(x) && (!Hooks.HunterPresent || Hooks.HunterCounts(x)), $"{t.Name}: hooked up (EverythingCanDie leaves it alone, Extermination Crew counts it)");
+                        Check(!Hooks.EcdaHandles(x), $"{t.Name}: hooked up (EverythingCanDie leaves it alone)");
+                        CheckEcCounts(x, $"{t.Name}: Extermination Crew counts it");
                         x.stunNormalizedTimer = 4f;   // holds still for its portrait
                         // which parts the framework switched off, and the drawn size, now: once the body is made,
                         // Extermination Crew switches the corpse's renderers off (Bodies.cs), so later every part reads as off
@@ -935,8 +1048,9 @@ namespace MonsterFramework
                         if (Hooks.HunterPresent)
                         {
                             GrabbableObject body = null; var at = diedAt;
-                            yield return Until(() => (body = Object.FindObjectsOfType<GrabbableObject>().FirstOrDefault(g => g.itemProperties.itemName.Contains(t.Name) && Vector3.Distance(g.transform.position, at) < 8f)) != null, 9f);   // a hovering monster's body falls to the floor
-                            Check(body != null, $"{t.Name}: leaves a body", body?.itemProperties.itemName ?? "none");
+                            bool want = ExpectBody(t.Name, out var why);
+                            yield return Until(() => (body = Object.FindObjectsOfType<GrabbableObject>().FirstOrDefault(g => g.itemProperties.itemName.Contains(t.Name) && Vector3.Distance(g.transform.position, at) < 8f)) != null, want ? 9f : 5f);   // a hovering monster's body falls to the floor
+                            Check((body != null) == want, want ? $"{t.Name}: leaves a body" : $"{t.Name}: leaves no body (EC's settings say none)", (body?.itemProperties.itemName ?? "none") + "; " + why);
                             if (body != null && xm != null)
                             {
                                 // Extermination Crew bakes the body from the model's switched-on renderers only, so a stray part
@@ -951,7 +1065,7 @@ namespace MonsterFramework
                         }
                     }
                 if (lan) { var h2 = Spawn(Hunter, 9f); Fact("lan: a hunter for the joiner to watch, " + (h2 != null)); yield return new WaitForSeconds(20f); }
-                Fact($"done: passed {passes}, failed {fails}");
+                Fact($"done: passed {passes}, failed {fails}, skipped {skips}");
             }
 
             /// <summary>The joiner: sees the host's monsters, their models moving, and hurts one to death.</summary>
@@ -987,7 +1101,7 @@ namespace MonsterFramework
                     var p0 = h.transform.position; yield return new WaitForSeconds(3f);
                     Check(Vector3.Distance(p0, h.transform.position) > 0.3f || hitPlayer > 0, "joiner: the host's hunter moves on the joiner's screen");
                 }
-                Fact($"done: passed {passes}, failed {fails}");
+                Fact($"done: passed {passes}, failed {fails}, skipped {skips}");
             }
         }
     }

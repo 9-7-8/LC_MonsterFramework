@@ -19,7 +19,7 @@ One tag per mod release, each with that mod's Thunderstore-format zip:
 
 | Mod | Tag | Zip |
 |---|---|---|
-| Monster Framework | `v0.1.20` (plain `v` tags, as before the move) | `Monster_Framework-0.1.20.zip` |
+| Monster Framework | `v0.1.21` (plain `v` tags, as before the move) | `Monster_Framework-0.1.21.zip` |
 | Goss Eel | `Goss_Eel-v0.1.1` | `Goss_Eel-0.1.1.zip` |
 | Goss Whale | `Goss_Whale-v0.1.7` | `Goss_Whale-0.1.7.zip` |
 | Virox Drone | `Virox_Drone-v0.1.10` | `Virox_Drone-0.1.10.zip` |
