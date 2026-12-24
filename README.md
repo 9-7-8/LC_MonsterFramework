@@ -5,7 +5,7 @@ circles high above the edge of the map, sweeps across it now and then, and hunts
 diving, biting and pulling back up. It leaves the crew alone unless they crowd its prey, hit it, or it has gone hungry. It
 keeps clear of eyeless dogs. Forest giants pull it out of the air and eat it.
 
-Needs Monster Framework with the flight and hunting additions (the "Flying monsters, Custom hunt style" framework commit, branch goss-eel-handoff). Every number is
+Needs Monster Framework 0.1.20 or later (flying monsters and the Custom hunt style). Every number is
 a setting (BepInEx config, or LethalConfig in game): Hunting, Players, Giants, Flight, Looks, plus the framework's own
 Health, Damage, SpeedMultiplier, Spawns, MaxCount, PowerLevel and SoundVolume. The host's settings decide what it does.
 How it behaves and why: research/DESIGN.md.
