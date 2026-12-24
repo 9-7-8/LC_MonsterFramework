@@ -1,0 +1,34 @@
+Goss Whale: rig rebuilt at 1:1 scale (9 bones in their bind pose, 3 meshes in metres; the file's parts were scaled 0.00431 to 1; turned 0/0/0 to stand as the file's pose did (9 weighted bones; bone fit 0.01, unturned 0.01; 0 = exact, 2 = unrelated))
+GW FACT self-test armed
+GW PASS registered
+GW FACT settings: CruiseHeight 14, LengthVsShip 0.5, health 40
+GW PASS spawned
+Goss Whale's glow on Monster_whale_skin: kept (Glow = Map)
+Goss Whale's look: Monster_whale_skin: shader HDRP/Lit, keywords [_DISABLE_SSR_TRANSPARENT _DOUBLESIDED_ON _EMISSIVE_COLOR_MAP _NORMALMAP_TANGENT_SPACE], glow map whale_skin_emit, _EmissiveColor RGBA(12.000, 12.000, 12.000, 12.000), LDR RGBA(0.998, 1.000, 0.998, 1.000), _UseEmissiveIntensity 0, _EmissiveExposureWeight 0.25 | Monster_whale_glow: shader HDRP/Lit, keywords [_DISABLE_SSR_TRANSPARENT _DOUBLESIDED_ON _NORMALMAP_TANGENT_SPACE], glow map none, _EmissiveColor RGBA(0.000, 0.000, 0.000, 1.000), LDR RGBA(0.000, 0.000, 0.000, 1.000), _UseEmissiveIntensity 0, _EmissiveExposureWeight 1 | Mon
+Goss Whale: ship 23.8 m long, whale 11.9 m long (model 4.91 × 2.42), 3.3 m tall
+GW PASS has its mechanic
+GW FACT ship box (StartOfRound.shipBounds) (23.8, 10.1, 12.5); biggest ship parts: FallOffShip 79.6 m, OutOfBounds 41.0 m, ShipBoundsTrigger 23.8 m, CatwalkShip 23.4 m, ShipRailPosts 23.4 m
+GW FACT whale length 11.9 m, lift 12.7 m, glowing materials 2, swim bones 8
+GW PASS about half the ship long (11.9 m, ship box 23.8 m)
+GW PASS floats at cruise height (12.7 m)
+GW PASS has glowing parts (2)
+GW PASS has spine and fluke bones to swim with (8)
+GW PASS its hit box flies with it
+GW FACT picture = gw-1-cruising.png
+GW FACT glow RGBA(12.313, 2.463, 6.259, 1.026) then RGBA(9.595, 10.564, 2.113, 0.880)
+GW PASS its glow changes colour
+GW FACT picture = gw-2-another-colour.png
+GW PASS leaves the player alone (state 0, mode 0, 39 m away)
+GW PASS its touch hurts nobody while calm
+GW PASS a blast against its body hurts it (40 -> 34)
+GW PASS nobody to blame: it stays calm
+GW PASS angry at the player who set it off
+GW PASS everyone knows who it's angry at (0)
+GW PASS its touch hurts that player (a Thumper's hit) (40)
+GW FACT lift 12.7 -> 9.6 m, 12.3 m away
+GW PASS comes down at the player
+GW FACT picture = gw-3-angry.png
+GW FACT the Old Bird didn't spawn: skipped
+GW PASS dies
+GW PASS falls to the ground (0.0 m)
+GW FACT picture = gw-4-dead.png

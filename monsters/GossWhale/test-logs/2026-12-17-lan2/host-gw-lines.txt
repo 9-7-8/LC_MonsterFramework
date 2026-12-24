@@ -1,0 +1,16 @@
+Goss Whale: rig rebuilt at 1:1 scale (9 bones in their bind pose, 3 meshes in metres; the file's parts were scaled 0.00431 to 1; turned 0/0/0 to stand as the file's pose did (9 weighted bones; bone fit 0.01, unturned 0.01; 0 = exact, 2 = unrelated))
+GW FACT self-test armed
+GW FACT LAN host
+GW PASS lan host: the joiner is in and running its test
+GW PASS lan host: sees the joiner's player
+GW PASS lan host: spawned a whale
+Goss Whale's glow on Monster_whale_skin: kept (Glow = Map)
+Goss Whale's look: Monster_whale_skin: shader HDRP/Lit, keywords [_DISABLE_SSR_TRANSPARENT _DOUBLESIDED_ON _EMISSIVE_COLOR_MAP _NORMALMAP_TANGENT_SPACE], glow map whale_skin_emit, _EmissiveColor RGBA(12.000, 12.000, 12.000, 12.000), LDR RGBA(0.998, 1.000, 0.998, 1.000), _UseEmissiveIntensity 0, _EmissiveExposureWeight 0.25 | Monster_whale_glow: shader HDRP/Lit, keywords [_DISABLE_SSR_TRANSPARENT _DOUBLESIDED_ON _NORMALMAP_TANGENT_SPACE], glow map none, _EmissiveColor RGBA(0.000, 0.000, 0.000, 1.000), LDR RGBA(0.000, 0.000, 0.000, 1.000), _UseEmissiveIntensity 0, _EmissiveExposureWeight 1 | Monster_dark_001: shader HDRP/Lit, keywords [_DISABLE_SSR_TRANSPARENT _DOUBLESIDED_ON _NORMALMAP_TANGENT_SPACE], glow map none, _EmissiveColor RGBA(0.000, 0.000, 0.000, 1.000), LDR RGBA(0.000, 0.000, 0.000, 1.000), _UseEmissiveIntensity 0, _EmissiveExposureWeight 1 | Monster_Material: shader HDRP/Lit, keywords [_DISABLE_SSR_TRANSPARENT _DOUBLESIDED_ON _NORMALMAP_TANGENT_SPACE], glow map none, _EmissiveColor RGBA(0.000, 0.000, 0.000, 1.000), LDR RGBA(0.000, 0.000, 0.000, 1.000), _UseEmissiveIntensity 0, _EmissiveExposureWeight 1 | the game's glowing HDRP/Lit materials: 22 (most common: [_DISABLE_SSR_TRANSPARENT _EMISSIVE_COLOR_MAP _NORMALMAP_TANGENT_SPACE] ×13, [_DISABLE_SSR_TRANSPARENT _EMISSIVE_COLOR_MAP _MASKMAP _NORMALMAP _NORMALMAP_TANGENT_SPACE] ×4, [_DISABLE_SSR_TRANSPARENT _DOUBLESIDED_ON _EMISSIVE_COLOR_MAP _MASKMAP _NORMALMAP _NORMALMAP_TANGENT_SPACE] ×1)
+Goss Whale: ship 23.8 m long, whale 11.9 m long (model 4.91 × 2.42), 3.3 m tall
+GW FACT host: whale 11.9 m long, lift 16.4 m, hit box at (-27.66, 13.78, -49.26), glow RGBA(3.983, 12.464, 2.493, 1.039)
+GW PASS lan host: the joiner hit it
+GW PASS lan host: it's angry at the joiner (mode 3, grudge 1, joiner 1)
+GW PASS lan host: it chases the joiner, not the host (Player #1)
+GW PASS lan host: its touch hurts only the joiner
+GW PASS lan host: dies
+GW DONE passed 8 failed 0

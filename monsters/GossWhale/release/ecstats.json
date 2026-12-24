@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "mod": "9_7_8-Goss_Whale",
+  "notes": "For Extermination Crew (read automatically when both are installed). The Goss Whale's power level is 0, so without this file it was scored as almost harmless and put in tier D, where it was far harder to kill than anything else and blocked full clears.",
+  "monsters": [
+    {
+      "enemyName": "Goss Whale",
+      "health": 40,
+      "canHurt": true,
+      "canDie": true,
+      "killsOutright": false,
+      "damage": 40,
+      "cooldown": 3,
+      "speed": 2,
+      "chaseSpeed": 3.5,
+      "tier": "A",
+      "notes": "Neutral flying whale: calm until hurt, then dives at whoever hit it. 40 shovel hits to kill."
+    }
+  ]
+}
