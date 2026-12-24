@@ -1,0 +1,18 @@
+# private notes
+SPEC-raw.md
+CLAUDE.md
+DESIGN.md
+# test runs (never public)
+work/
+# builds
+src/**/bin/
+src/**/obj/
+**/__pycache__/
+release/*.zip
+work/
+**/bin/
+**/obj/
+example/*.zip
+# the source model: her art, and its files carry the folder they were saved from
+model/
+source/
