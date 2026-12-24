@@ -18,7 +18,7 @@ namespace GossEel
     [BepInDependency(MonsterFramework.Plugin.Guid)]
     public class Plugin : BaseUnityPlugin
     {
-        public const string Guid = "nine78.gosseel", Name = "Goss Eel", Version = "0.1.0";
+        public const string Guid = "nine78.gosseel", Name = "Goss Eel", Version = "0.1.1";
         internal static ManualLogSource Log;
         internal static ConfigEntry<string> PrimaryPrey, OtherPrey, Avoid;
         internal static ConfigEntry<bool> HuntFrameworkPrey, LeaveShipAlone, GiantsCanGrab, OtherMonstersHunt;

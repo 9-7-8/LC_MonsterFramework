@@ -14,7 +14,7 @@ assert re.search(rf"^## {re.escape(version)}$", open(at("release", "CHANGELOG.md
 manifest = {
     "name": "Virox_Drone",
     "version_number": version,
-    "website_url": "https://github.com/9-7-8/LC_ViroxDrone",
+    "website_url": "https://github.com/9-7-8/LC_MonsterFramework/tree/main/monsters/ViroxDrone",
     "description": "A weak glowing drone that turns every body and corpse into more drones. Swarms follow their oldest, flee what they can't beat, then hunt monsters and crews. Built on Monster Framework.",
     "dependencies": ["BepInEx-BepInExPack-5.4.2305", "Evaisa-LethalLib-1.2.0", "9_7_8-Monster_Framework-0.1.19"],
 }

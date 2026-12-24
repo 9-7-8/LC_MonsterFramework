@@ -14,7 +14,7 @@ assert re.search(rf"^## {re.escape(version)}$", open(at("release", "CHANGELOG.md
 manifest = {
     "name": "Goss_Eel",
     "version_number": version,
-    "website_url": "https://github.com/9-7-8/LC_GossEel",
+    "website_url": "https://github.com/9-7-8/LC_MonsterFramework/tree/main/monsters/GossEel",
     "description": "A truck-length eel swims through the air over the moons, circling past the edge of the map and diving on baboon hawks, manticoils and tulip snakes. It leaves the crew alone unless provoked or hungry. Built on Monster Framework.",
     "dependencies": ["BepInEx-BepInExPack-5.4.2305", "Evaisa-LethalLib-1.2.0", "9_7_8-Monster_Framework-0.1.20"],
 }

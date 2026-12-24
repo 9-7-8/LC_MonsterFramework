@@ -12,8 +12,9 @@ How it behaves and why: research/DESIGN.md.
 
 ## Building
 
-Same as the framework's other monsters: scaffold with tools/new_monster.py, replace src/GossEel/Plugin.cs and
-GossEelMechanic.cs with these, put the prepared model and sounds in model/, and run tools/build.sh. The asset bundle is
+Same as the framework's other monsters in this repo: put the prepared model and sounds in monsters/GossEel/model/ and
+run tools/build.sh there (it builds the bundle with ../../framework/tools/build_monster.sh, then the DLL); or build every
+mod at once with `dotnet build MonsterMods.sln -c Release` at the repo root. The asset bundle is
 named `gosseel` and holds the prefab `Monster` and the sounds `notice.ogg` and `move.ogg` (cut with
 `python -I tools/cut_sounds.py --aggro <hiss.mp3> --passive <rumble.mp3>`).
 

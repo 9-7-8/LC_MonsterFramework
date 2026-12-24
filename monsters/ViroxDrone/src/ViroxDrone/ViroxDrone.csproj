@@ -13,7 +13,14 @@
     <GameManaged>C:\Program Files (x86)\Steam\steamapps\common\Lethal Company\Lethal Company_Data\Managed</GameManaged>
     <!-- the soft dependencies, only read from (never written to) the Extermination Company Modpack profile (was Friends Pack); not shipped -->
     <Pack Condition="'$(Pack)' == ''">$(APPDATA)\Thunderstore Mod Manager\DataFolder\LethalCompany\profiles\Extermination Company Modpack</Pack>
+    <!-- Monster Framework: built from framework/ in this repo; or give a built DLL with -p:MonsterFrameworkDll=... -->
   </PropertyGroup>
+  <ItemGroup Condition="'$(MonsterFrameworkDll)' == ''">
+    <ProjectReference Include="$(MonoRoot)framework\src\MonsterFramework\MonsterFramework.csproj" Private="false" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(MonsterFrameworkDll)' != ''">
+    <Reference Include="MonsterFramework"><HintPath>$(MonsterFrameworkDll)</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
   <ItemGroup Condition="'$(Configuration)' != 'Debug'">
     <Compile Remove="Tests/**" />
   </ItemGroup>
@@ -21,7 +28,6 @@
     <PackageReference Include="BepInEx.AssemblyPublicizer.MSBuild" Version="0.4.2" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
-    <Reference Include="MonsterFramework"><HintPath>..\..\..\monster-framework\src\MonsterFramework\bin\Release\netstandard2.1\MonsterFramework.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="BepInEx"><HintPath>$(Pack)\BepInEx\core\BepInEx.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="0Harmony"><HintPath>$(Pack)\BepInEx\core\0Harmony.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Assembly-CSharp" Publicize="true"><HintPath>$(GameManaged)\Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>

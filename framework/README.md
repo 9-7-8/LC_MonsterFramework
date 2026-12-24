@@ -16,13 +16,15 @@ On its own it adds no monsters. It is a library: install it with the monster mod
 
 ## Making a monster
 
-The quick way (this repo's tools, run from a folder holding both this repo and the new monster's):
+The quick way (run in this repo's framework/ folder; the new monster gets its own folder in monsters/):
 
 ```sh
 python -I tools/new_monster.py "Bog Lurker" --health 4 --damage 35 --where Inside --style Ambusher --spawns "All = 15"
-# put the rigged model (.fbx), its textures (.png) and its sounds (.wav or .ogg, named by event: idle_1.ogg, notice.ogg, die.ogg...) in ../monster-bog-lurker/model/
-cd ../monster-bog-lurker && sh tools/build.sh
+# put the rigged model (.fbx), its textures (.png) and its sounds (.wav or .ogg, named by event: idle_1.ogg, notice.ogg, die.ogg...) in ../monsters/BogLurker/model/
+cd ../monsters/BogLurker && sh tools/build.sh
 ```
+
+Then add its project to the solution at the repo root (`dotnet sln MonsterMods.sln add monsters/BogLurker/src/BogLurker/BogLurker.csproj`).
 
 `tools/build_monster.sh` builds the asset bundle with Unity 2022.3.62f2 (HDRP), making each of the model's materials
 HDRP/Lit with its own textures; `MonsterBundleBuilder.cs` (in `unity/`) is the editor script it runs. The model needs no

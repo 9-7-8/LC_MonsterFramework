@@ -1,0 +1,9 @@
+<Project>
+  <!-- Shared by every project in this repo (the framework, its example and every monster). -->
+  <PropertyGroup>
+    <MonoRoot>$(MSBuildThisFileDirectory)</MonoRoot>
+    <!-- no build-machine folder inside the DLLs: source paths are written relative to the repo root -->
+    <PathMap Condition="'$(PathMap)' == ''">$(MSBuildThisFileDirectory)=./</PathMap>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+</Project>

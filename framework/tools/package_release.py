@@ -13,7 +13,7 @@ assert re.search(rf"^## {re.escape(version)}$", open(at("release", "CHANGELOG.md
 manifest = {
     "name": "Monster_Framework",
     "version_number": version,
-    "website_url": "https://github.com/9-7-8/LC_MonsterFramework",
+    "website_url": "https://github.com/9-7-8/LC_MonsterFramework/tree/main/framework",
     "description": "A base for monster mods: rigged models move without animations, shared health and damage with a public API, per-monster settings, LethalConfig, Coroner and Extermination Crew support. Adds no monsters on its own.",
     "dependencies": ["BepInEx-BepInExPack-5.4.2305", "Evaisa-LethalLib-1.2.0"],
 }
@@ -47,7 +47,7 @@ out = at("release", f"Monster_Framework-{version}.zip")
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
     z.writestr("manifest.json", json.dumps(manifest, indent=2))
     for name in ("icon.png", "README.md", "CHANGELOG.md"): z.write(at("release", name), name)
-    z.write(at("LICENSE"), "LICENSE")
+    z.write(os.path.join(os.path.dirname(R), "LICENSE"), "LICENSE")   # the repo's licence, at its root
     z.write(dll, "BepInEx/plugins/MonsterFramework/MonsterFramework.dll")
 print("PACKAGE", out, os.path.getsize(out) // 1024, "KB; description", len(manifest["description"]), "characters")
 expected = {"manifest.json", "icon.png", "README.md", "CHANGELOG.md", "LICENSE", "BepInEx/plugins/MonsterFramework/MonsterFramework.dll"}
