@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.22
+- Self-test (Debug builds only): the "graphics card draws it where its drawn mesh is" check now measures the model's shape
+  at the end of the frame, in the pose that frame was drawn in. It used to measure it a frame early, and a held monster
+  shivers a few degrees each frame. For a compact walker that made no difference, but a long, thin flier's ends moved
+  about their own thickness, so the Goss Eel's outline came out at 29% (a WARN).
+- The same check also compares the model's exact silhouette (its triangles projected onto the screen, not only the
+  coarse grid of cells its vertices fall in). It passes at 30% of the silhouette and gives a WARN from 22%. The box and
+  outline rules are unchanged. A curved serpent covers only a few percent of its own box and half-fills each outline
+  cell it lies across, so it could WARN even when drawn perfectly. A model drawn somewhere else, or not at all, still
+  scores near 0. No change outside the self-test; the monsters look the same.
+
 ## 0.1.21
 - A flier put somewhere at once (Flight.Place) no longer pitches, banks or leans from the jump: the Goss Eel appeared on
   its ring nosed down and banked for about a second.

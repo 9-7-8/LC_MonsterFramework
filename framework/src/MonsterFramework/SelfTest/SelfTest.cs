@@ -308,30 +308,37 @@ namespace MonsterFramework
 
             /// <summary>Where a model is really drawn, in world space: every skinned vertex as its bones pose it now (BakeMesh)
             /// and every plain mesh's vertices (zero size if none). <paramref name="parts"/> gets each renderer's own box and,
-            /// for a skinned one, the size of its bind-pose mesh.</summary>
-            static Bounds Drawn(Transform model, List<(Renderer r, Bounds baked, float bind)> parts = null, List<Vector3> points = null)
+            /// for a skinned one, the size of its bind-pose mesh. <paramref name="triVerts"/> and <paramref name="tris"/> get every
+            /// vertex in world space and the triangles between them (indices into triVerts), where the mesh's triangles can be read.</summary>
+            static Bounds Drawn(Transform model, List<(Renderer r, Bounds baked, float bind)> parts = null, List<Vector3> points = null, List<Vector3> triVerts = null, List<int> tris = null)
             {
                 bool any = false; var all = new Bounds();
                 foreach (var r in model.GetComponentsInChildren<Renderer>())
                 {
                     if (!r.enabled) continue;
-                    Vector3[] v = null; float bind = 0f; var to = r.transform.localToWorldMatrix;
+                    Vector3[] v = null; int[] tri = null; float bind = 0f; var to = r.transform.localToWorldMatrix;
                     if (r is SkinnedMeshRenderer sk && sk.sharedMesh != null)
                     {
                         var baked = new Mesh();
-                        try { sk.BakeMesh(baked, true); v = baked.vertices; } catch (Exception x) { Fact($"baking {r.name}: {x.Message}"); }
+                        try { sk.BakeMesh(baked, true); v = baked.vertices; if (tris != null) tri = baked.triangles; } catch (Exception x) { Fact($"baking {r.name}: {x.Message}"); }
                         Object.Destroy(baked);
                         bind = to.MultiplyVector(sk.sharedMesh.bounds.size).magnitude;
                     }
                     else if (!(r is SkinnedMeshRenderer))
                     {
                         var mesh = r.GetComponent<MeshFilter>()?.sharedMesh;
-                        if (mesh != null && mesh.isReadable) v = mesh.vertices;
+                        if (mesh != null && mesh.isReadable) { v = mesh.vertices; if (tris != null) tri = mesh.triangles; }
                     }
                     if (v == null || v.Length == 0) continue;
                     var b = new Bounds(to.MultiplyPoint3x4(v[0]), Vector3.zero);
                     for (int i = 1; i < v.Length; i++) b.Encapsulate(to.MultiplyPoint3x4(v[i]));
                     if (points != null) { int step = Math.Max(1, v.Length / 8000); for (int i = 0; i < v.Length; i += step) points.Add(to.MultiplyPoint3x4(v[i])); }
+                    if (tris != null && triVerts != null && tri != null && tri.Length >= 3)
+                    {
+                        int at = triVerts.Count;
+                        for (int i = 0; i < v.Length; i++) triVerts.Add(to.MultiplyPoint3x4(v[i]));
+                        for (int i = 0; i < tri.Length; i++) tris.Add(at + tri[i]);
+                    }
                     parts?.Add((r, b, bind));
                     if (!any) { all = b; any = true; } else all.Encapsulate(b);
                 }
@@ -756,11 +763,23 @@ namespace MonsterFramework
             /// the box the drawn mesh projects to. Render run 12 passed every check on the CPU (baked vertices, Unity's own
             /// boxes, the read-back vertex shapes, a clear line of sight) while the titan, the woman titan, the hell demon and
             /// the empire dragon were nowhere in their pictures.</summary>
-            static float seenShare, seenCover, seenShape;
+            static float seenShare, seenCover, seenShape, seenFill;
             IEnumerator Seen(Transform model, Bounds b, string who, bool report = true)
             {
-                seenShare = -1f; seenCover = -1f; seenShape = -1f;
+                seenShare = -1f; seenCover = -1f; seenShape = -1f; seenFill = -1f;
                 var cam = Me.gameplayCamera;
+                var shown = model.GetComponentsInChildren<Renderer>().Where(r => r.enabled).ToList();
+                Texture2D on = null, off = null;
+                yield return new WaitForEndOfFrame();
+                // the shape is measured here, at the end of the frame, in the pose the frame was drawn in: Motion poses the
+                // model in LateUpdate, after this coroutine runs, and a stunned monster shivers (a few degrees, new every frame),
+                // so a shape taken before the frame was a frame stale. Next to nothing for a compact walker; for a long, thin
+                // flier the ends moved about its own thickness (0.1.21: the Goss Eel at 29% of its outline, a WARN).
+                const int GW = 64, GH = 36;
+                var cells = new bool[GW * GH];
+                var pts = new List<Vector3>(); var tv = new List<Vector3>(); var tris = new List<int>();
+                var now = Drawn(model, null, pts, tv, tris);
+                if (now.size != Vector3.zero) b = now;
                 float x0 = 1f, x1 = 0f, y0 = 1f, y1 = 0f;
                 for (int i = 0; i < 8; i++)
                 {
@@ -771,18 +790,17 @@ namespace MonsterFramework
                 x0 = Mathf.Clamp01(x0); x1 = Mathf.Clamp01(x1); y0 = Mathf.Clamp01(y0); y1 = Mathf.Clamp01(y1);
                 // the model's own outline on screen, roughly: the cells of a coarse grid its drawn vertices fall in (a tall, thin
                 // model fills little of its box; render run 17: the titans and the tribal bug clearly drawn at 5-8% of it)
-                const int GW = 64, GH = 36;
-                var cells = new bool[GW * GH];
-                var pts = new List<Vector3>(); Drawn(model, null, pts);
                 foreach (var q in pts)
                 {
                     var vp = cam.WorldToViewportPoint(q);
                     if (vp.z <= 0f || vp.x < 0f || vp.x >= 1f || vp.y < 0f || vp.y >= 1f) continue;
                     cells[(int)(vp.y * GH) * GW + (int)(vp.x * GW)] = true;
                 }
-                var shown = model.GetComponentsInChildren<Renderer>().Where(r => r.enabled).ToList();
-                Texture2D on = null, off = null;
-                yield return new WaitForEndOfFrame();
+                // and exactly: its triangles projected (0.1.22). A coarse cell is about 30 pixels across, so a body thinner
+                // than a few cells, or lying across them, half-fills each one it touches: a long, thin, curved serpent can't
+                // reach the outline's 30% even when drawn perfectly, and its box is mostly empty sky.
+                var tvp = new Vector3[tv.Count];
+                for (int i = 0; i < tv.Count; i++) tvp[i] = cam.WorldToViewportPoint(tv[i]);
                 try { on = ScreenCapture.CaptureScreenshotAsTexture(); } catch (Exception ex) { Fact($"{who}: screen capture: {ex.Message}"); }
                 foreach (var r in shown) r.enabled = false;
                 yield return null;
@@ -796,7 +814,10 @@ namespace MonsterFramework
                     yield break;
                 }
                 var a = on.GetPixels32(); var z = off.GetPixels32(); int w = on.width, h = on.height;
-                int inBox = 0, boxPx = 0, outBox = 0, outPx = 0, inShape = 0, shapePx = 0; double cx = 0, cy = 0; int changed = 0;
+                // the silhouette, on the same every-other-pixel grid the screens are compared on
+                int sw = (w + 1) / 2, sh = (h + 1) / 2;
+                var sil = Silhouette(tvp, tris, w, h, sw, sh);
+                int inBox = 0, boxPx = 0, outBox = 0, outPx = 0, inShape = 0, shapePx = 0, inSil = 0, silPx = 0; double cx = 0, cy = 0; int changed = 0;
                 for (int y = 0; y < h; y += 2)
                     for (int x = 0; x < w; x += 2)
                     {
@@ -807,20 +828,60 @@ namespace MonsterFramework
                         bool hit = d > 16;
                         if (inside) { boxPx++; if (hit) inBox++; } else { outPx++; if (hit) outBox++; }
                         if (cells[Math.Min(GH - 1, (int)(v * GH)) * GW + Math.Min(GW - 1, (int)(u * GW))]) { shapePx++; if (hit) inShape++; }
+                        if (sil != null && sil[(y / 2) * sw + x / 2]) { silPx++; if (hit) inSil++; }
                         if (hit) { changed++; cx += u; cy += v; }
                     }
                 Object.Destroy(on); Object.Destroy(off);
                 float fin = boxPx > 0 ? (float)inBox / boxPx : 0f, fout = outPx > 0 ? (float)outBox / outPx : 0f;
                 float fshape = shapePx > 0 ? (float)inShape / shapePx : 0f;
-                seenShape = fshape; seenShare = fin; seenCover = boxPx + outPx > 0 ? (float)inBox / (boxPx + outPx) : 0f;
+                // too few pixels to judge (a model a few pixels big, or no readable triangles): the silhouette doesn't count
+                float fsil = silPx >= 200 ? (float)inSil / silPx : -1f;
+                seenShape = fshape; seenShare = fin; seenFill = fsil; seenCover = boxPx + outPx > 0 ? (float)inBox / (boxPx + outPx) : 0f;
                 if (!report) yield break;
                 string where = changed > 0 ? $"changed pixels centred at ({cx / changed:0.00}, {cy / changed:0.00})" : "no pixel changed";
                 // render run 13: models drawn well changed 13-32% of their box; ones hard to make out 4-11%
                 string name = $"{who}: the graphics card draws it where its drawn mesh is, and it can be made out (the screen with and without it)";
-                // passes on either measure: 12% of its box, or 30% of its own outline (WARN from 9% / 22%)
-                string detail = $"{fin:P0} of the box it should fill ({x0:0.00}-{x1:0.00}, {y0:0.00}-{y1:0.00}) and {fshape:P0} of its own outline changed, {fout:P1} of the rest; {where}; passes at 12% of the box or 30% of the outline, WARN from 9% / 22%";
-                bool pass = fin >= 0.12f || fshape >= 0.30f, warn = fin >= 0.09f || fshape >= 0.22f;
+                // passes on any measure: 12% of its box, 30% of its own outline, or 30% of its exact silhouette (WARN from
+                // 9% / 22% / 22%). The silhouette holds only the pixels its triangles cover, so a model drawn somewhere else, or
+                // not at all, scores near 0 there just as on the outline; it only stops a thin shape being judged on empty cells.
+                string silText = fsil >= 0f ? $"{fsil:P0} of its exact silhouette ({silPx} pixels compared)" : $"its exact silhouette not judged ({silPx} pixels, {tris.Count / 3} triangles)";
+                string detail = $"{fin:P0} of the box it should fill ({x0:0.00}-{x1:0.00}, {y0:0.00}-{y1:0.00}), {fshape:P0} of its own outline and {silText} changed, {fout:P1} of the rest; {where}; passes at 12% of the box, 30% of the outline or 30% of the silhouette, WARN from 9% / 22% / 22%";
+                bool pass = fin >= 0.12f || fshape >= 0.30f || fsil >= 0.30f, warn = fin >= 0.09f || fshape >= 0.22f || fsil >= 0.22f;
                 if (!pass && warn) Warn(name, detail); else Check(pass, name, detail);
+            }
+
+            /// <summary>Which samples of a <paramref name="sw"/> x <paramref name="sh"/> grid (every other pixel of a
+            /// <paramref name="w"/> x <paramref name="h"/> screen, at pixel centres) the triangles cover. Points are viewport
+            /// points (x, y 0-1, z the distance in front); a triangle with a corner behind the camera is left out. Null when
+            /// there are no triangles.</summary>
+            static bool[] Silhouette(Vector3[] vp, List<int> tris, int w, int h, int sw, int sh)
+            {
+                if (tris.Count < 3) return null;
+                var mask = new bool[sw * sh];
+                for (int t = 0; t + 2 < tris.Count; t += 3)
+                {
+                    var p0 = vp[tris[t]]; var p1 = vp[tris[t + 1]]; var p2 = vp[tris[t + 2]];
+                    if (p0.z <= 0f || p1.z <= 0f || p2.z <= 0f) continue;
+                    // in sample units: sample i sits at pixel 2i, viewport (2i + 0.5) / w
+                    float ax = p0.x * w * 0.5f - 0.25f, ay = p0.y * h * 0.5f - 0.25f;
+                    float bx = p1.x * w * 0.5f - 0.25f, by = p1.y * h * 0.5f - 0.25f;
+                    float qx = p2.x * w * 0.5f - 0.25f, qy = p2.y * h * 0.5f - 0.25f;
+                    int i0 = Math.Max(0, (int)Math.Ceiling(Math.Min(ax, Math.Min(bx, qx)))), i1 = Math.Min(sw - 1, (int)Math.Floor(Math.Max(ax, Math.Max(bx, qx))));
+                    int j0 = Math.Max(0, (int)Math.Ceiling(Math.Min(ay, Math.Min(by, qy)))), j1 = Math.Min(sh - 1, (int)Math.Floor(Math.Max(ay, Math.Max(by, qy))));
+                    if (i0 > i1 || j0 > j1) continue;
+                    float area = (bx - ax) * (qy - ay) - (by - ay) * (qx - ax);
+                    if (Mathf.Abs(area) < 1e-6f) continue;
+                    for (int j = j0; j <= j1; j++)
+                        for (int i = i0; i <= i1; i++)
+                        {
+                            // both windings count: a silhouette, not a picture (back faces are drawn too: DoubleSided)
+                            float e0 = (bx - ax) * (j - ay) - (by - ay) * (i - ax);
+                            float e1 = (qx - bx) * (j - by) - (qy - by) * (i - bx);
+                            float e2 = (ax - qx) * (j - qy) - (ay - qy) * (i - qx);
+                            if ((e0 >= 0f && e1 >= 0f && e2 >= 0f) || (e0 <= 0f && e1 <= 0f && e2 <= 0f)) mask[j * sw + i] = true;
+                        }
+                }
+                return mask;
             }
 
             IEnumerator Moon(bool lan)
