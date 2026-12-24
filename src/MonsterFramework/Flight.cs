@@ -23,6 +23,8 @@ namespace MonsterFramework
         public float Clearance { get; set; }
         /// <summary>How fast it speeds up and slows down, in metres a second each second.</summary>
         public float Acceleration { get; set; } = 14f;
+        /// <summary>The self-test holds a flier still in the air for its portrait (owner): it neither moves nor sinks.</summary>
+        internal bool Held;
         /// <summary>Its velocity (owner; zero elsewhere: see Motion for what others see).</summary>
         public Vector3 Velocity => vel;
 
@@ -67,6 +69,7 @@ namespace MonsterFramework
             if (dt <= 0f) return;
             if (ai.isEnemyDead) { Fall(dt); return; }
             if (!ai.IsOwner || ai.inSpecialAnimation) { vel = Vector3.zero; return; }
+            if (Held) { vel = Vector3.zero; return; }
 
             var pos = transform.position;
             Vector3 desired;

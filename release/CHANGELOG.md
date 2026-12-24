@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.20
+- Flying monsters: MonsterSpec.Flies, FlightClearance and TurnRate, and Monster.Flight (FlyTo, Hover, Clearance, Altitude,
+  Velocity, Place, Flight.GroundBelow). A flier needs no navigation mesh: it climbs over what's ahead, keeps above the
+  ground, sinks slowly while stunned and falls when it dies. The model pitches and banks as it flies; Motion.LookAt points
+  the head at a mechanic's own target.
+- New HuntStyle.Custom: the framework's own roaming, chasing and fleeing are off and the mechanic's OnOwnerInterval decides.
+- Prey: MonsterSpec.HuntedBy (only the named monsters hunt it), OnTouchedByHunter (with PreyHitEvery 0); a flying prey is
+  hunted from the ground under it.
+- Hunting the game's monsters from a mechanic: Api.MonstersNear, Api.KindOf, Api.IsKind, Api.HurtMonster.
+- Self-test: a flier that lives outside is tested outside, held still in the open air in front of the player for its checks
+  and portrait, and its portrait is framed from the ground under it. Monsters that don't fly are tested as before.
+
 ## 0.1.19
 - New MonsterSpec.Strike: a monster can have a bigger strike than the small default lunge: how far it lunges, how far
   it pitches forward, how long it takes, an optional draw-back before it strikes, and (Shuffle rigs) an arm swing. With

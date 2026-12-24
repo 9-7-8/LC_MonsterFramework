@@ -137,6 +137,39 @@ namespace MonsterFramework
                 Me.TeleportPlayer(node.transform.position); Me.isInsideFactory = true;
             }
 
+            /// <summary>Outside, on the open outside node nearest the main entrance (nothing solid within a few metres above
+            /// it), for monsters that fly outside.</summary>
+            static void GoOutside()
+            {
+                var entrance = RoundManager.FindMainEntrancePosition(true, true);
+                var mask = StartOfRound.Instance.collidersAndRoomMaskAndDefault;
+                var node = RoundManager.Instance.outsideAINodes.Where(n => n != null)
+                    .OrderBy(n => Physics.CheckSphere(n.transform.position + Vector3.up * 4f, 3.5f, mask, QueryTriggerInteraction.Ignore) ? 1 : 0)
+                    .ThenBy(n => Vector3.Distance(n.transform.position, entrance)).FirstOrDefault();
+                if (node == null) { Fact("no outside node to stand on"); return; }
+                Me.TeleportPlayer(node.transform.position); Me.isInsideFactory = false;
+            }
+
+            /// <summary>Somewhere open about <paramref name="dist"/> m from the player, in sight, with room for a flier
+            /// <paramref name="room"/> m across hanging <paramref name="up"/> m over the ground there; the player faces it.</summary>
+            static Vector3? OpenAir(float dist, float up, float room)
+            {
+                var mask = StartOfRound.Instance.collidersAndRoomMaskAndDefault;
+                var eye = Me.gameplayCamera.transform.position;
+                foreach (var d in new[] { dist, dist * 0.75f, dist * 1.3f })
+                    for (int i = 0; i < 16; i++)
+                    {
+                        var want = Me.transform.position + Quaternion.Euler(0f, i * 22.5f, 0f) * Me.transform.forward * d;
+                        if (!UnityEngine.AI.NavMesh.SamplePosition(want, out var nh, 2f, UnityEngine.AI.NavMesh.AllAreas)) continue;
+                        var at = nh.position + Vector3.up * up;
+                        if (Physics.CheckSphere(at, room * 0.5f, mask, QueryTriggerInteraction.Ignore)) continue;
+                        if (Physics.Linecast(eye, at, mask, QueryTriggerInteraction.Ignore)) continue;
+                        Face(at);
+                        return at;
+                    }
+                return null;
+            }
+
             /// <summary>Looks at the middle of a monster's model, wherever it ended up (a dead model can lie well off its spot).</summary>
             static IEnumerator LookAtModel(EnemyAI e)
             {
@@ -521,10 +554,13 @@ namespace MonsterFramework
                 float wide = Mathf.Max(b.extents.x, b.extents.z), deep = Mathf.Min(b.extents.x, b.extents.z);
                 // the camera's eye is about 1.6 m up and looks at the box's centre: the full height, with a margin, has to fit
                 // above and below that line too (render run 16: the woman titan cut off at the bottom)
-                float eye = Mathf.Max(0f, keep.transform.position.y + 1.6f - b.center.y);
+                // the floor is the ground the camera stands on: for a flier the ground under it, not its own height (0.1.20:
+                // the Goss Eel's portrait places were looked for on a navmesh in mid-air, and none was found)
+                float floor = keep.transform.position.y;
+                if (keep.GetComponent<Flight>() != null) { float g = Flight.GroundBelow(new Vector3(b.center.x, b.min.y - 0.6f, b.center.z)); if (!float.IsNegativeInfinity(g) && g < floor) floor = g; }
+                float eye = Mathf.Max(0f, floor + 1.6f - b.center.y);
                 float dist = Mathf.Clamp(Mathf.Max((b.extents.y + eye * 0.5f) / vt, wide / ht) * 1.3f + deep, 1.8f, 8f);
                 float oldDist = Mathf.Clamp(b.extents.magnitude / vt * 1.15f, 2.5f, 8f);   // 0.1.7's framing, the fallback
-                float floor = keep.transform.position.y;
                 // the monster is held still through the whole portrait: the places tried take seconds, and a stun of 4 s ran
                 // out, so it walked off and the picture showed the empty spot (render run 16: the scaffold at 1%, the titan)
                 var ai = keep.GetComponent<EnemyAI>();
@@ -820,12 +856,33 @@ namespace MonsterFramework
                 if (!lan)
                     foreach (var t in Api.Monsters.Where(t => t != Hunter && t != Skittish && t.Prefab != null).ToList())
                     {
-                        GoInside(6);
+                        // a flier that lives outside is tested outside, in the open (0.1.20: the Goss Eel, spawned in a
+                        // corridor, put itself on its patrol ring far outside the map on its first move, and its portrait
+                        // was of the empty corridor)
+                        bool flier = t.Spec.Flies;
+                        if (flier && t.Spec.Where != Where.Inside) GoOutside(); else GoInside(6);
                         yield return new WaitForSeconds(1.5f);
-                        var x = Spawn(t, 7f);
+                        Vector3? pinAt = null;
+                        if (flier) pinAt = OpenAir(Mathf.Clamp(t.Size.magnitude * 1.2f, 7f, 14f), 2.5f + 0.5f * t.Size.y, Mathf.Clamp(t.Size.magnitude, 2f, 8f));
+                        var x = Spawn(t, flier ? 10f : 7f);
                         Check(x != null, $"{t.Name}: spawns");
                         if (x == null) continue;
                         yield return new WaitForSeconds(1f);
+                        if (flier && x.Flight != null)
+                        {
+                            // its mechanic's first moves (showing itself, a jump to where it patrols) come first; then it's
+                            // held in the open air in front of the player for its checks and portrait. A stun alone doesn't
+                            // hold a flier: it sinks, and it can drift a long way while it slows down
+                            var vis0 = x.transform.Find("Visual");
+                            yield return Until(() => vis0 == null || vis0.gameObject.activeInHierarchy, 4f);
+                            yield return new WaitForSeconds(0.5f);
+                            var at = pinAt ?? (Me.transform.position + Me.transform.forward * 10f + Vector3.up * 3f);
+                            Fact($"{t.Name}: a flier, {Vector3.Distance(x.transform.position, at):0.0} m from the open spot in front of the player{(pinAt == null ? " (no open spot found: straight ahead)" : "")}; held there for its checks and portrait");
+                            x.Flight.Place(at);
+                            x.Flight.Held = true;
+                            Face(at);
+                            yield return new WaitForSeconds(0.5f);
+                        }
                         var xm = x.transform.Find("Visual/Model");
                         var rs = xm != null ? xm.GetComponentsInChildren<Renderer>() : new Renderer[0];
                         Check(xm != null && xm.gameObject.activeInHierarchy && rs.Any(r => r.enabled), $"{t.Name}: its model is shown", $"{rs.Length} renderers, {rs.OfType<SkinnedMeshRenderer>().Count()} skinned, size {t.Size}");
@@ -865,6 +922,7 @@ namespace MonsterFramework
                             }
                         }
                         x.stunNormalizedTimer = -1f;
+                        if (x.Flight != null) x.Flight.Held = false;
                         var p0 = x.transform.position;
                         yield return new WaitForSeconds(3f);
                         Check(Vector3.Distance(p0, x.transform.position) > 0.5f || hitPlayer > 0, $"{t.Name}: moves", $"{Vector3.Distance(p0, x.transform.position):0.0} m in 3 s");
