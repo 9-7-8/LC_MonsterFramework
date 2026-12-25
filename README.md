@@ -1,46 +1,33 @@
 # Monster Framework and its monsters
 
-Lethal Company (v81) monster mods in one repo: the framework, and every monster built on it, each in its own folder.
+New monsters for Lethal Company (v81), and the mod they are built on. Each monster is its own mod: pick the ones you
+want and install Monster Framework with them.
 
-| Folder | Mod | What it is |
-|---|---|---|
-| [framework/](framework/) | Monster Framework | The base: builds the game monster from a rigged model, moves it without animations, shared health and damage, settings, Coroner and Extermination Crew support. Adds no monsters on its own. |
-| [monsters/GossEel/](monsters/GossEel/) | Goss Eel | A truck-length eel that swims through the air and hunts other monsters. |
-| [monsters/GossWhale/](monsters/GossWhale/) | Goss Whale | A huge glowing whale that drifts over the moons and fights back only against whoever hurts it. |
-| [monsters/ViroxDrone/](monsters/ViroxDrone/) | Virox Drone | A weak glowing drone that turns bodies into more drones. |
+| Mod | What it is |
+|---|---|
+| [Monster Framework](framework/) | The base the monsters need. It makes every monster killable, gives each one settings, and hooks them into Coroner and Extermination Crew. It adds no monsters on its own. |
+| [Goss Eel](monsters/GossEel/) | A truck-length eel that swims through the air and hunts other monsters. |
+| [Goss Whale](monsters/GossWhale/) | A huge glowing whale that drifts over the moons and fights back only against whoever hurts it. |
+| [Virox Drone](monsters/ViroxDrone/) | A weak glowing drone that turns bodies into more drones. |
 
-Each mod keeps its own version, CHANGELOG (`release/CHANGELOG.md`), README and release script (`tools/package_release.py`).
-The Goss Eel, Goss Whale and Virox Drone came from their own repos (LC_GossEel, LC_GossWhale, LC_ViroxDrone) with their
-history; those repos are archived.
+## What it needs
 
-## Releases
+- Lethal Company v81, BepInEx 5 and LethalLib.
+- **Every player needs the same mods.**
+- Works with LethalConfig (settings in game), Coroner and Extermination Crew. None of them is required.
 
-One tag per mod release, each with that mod's Thunderstore-format zip:
+## Install
 
-| Mod | Tag | Zip |
-|---|---|---|
-| Monster Framework | `v0.1.22` (plain `v` tags, as before the move) | `Monster_Framework-0.1.22.zip` |
-| Goss Eel | `Goss_Eel-v0.1.1` | `Goss_Eel-0.1.1.zip` |
-| Goss Whale | `Goss_Whale-v0.1.7` | `Goss_Whale-0.1.7.zip` |
-| Virox Drone | `Virox_Drone-v0.1.10` | `Virox_Drone-0.1.10.zip` |
+Each mod has its own zip on the [Releases page](https://github.com/9-7-8/LC_MonsterFramework/releases). Download Monster
+Framework and each monster you want, then import them in a mod manager or unzip them into the game folder.
 
-A pack names a release as `9-7-8/LC_MonsterFramework@<tag>`. Always give the tag: "latest" in this repo is whichever
-mod was released last.
+## Testing
 
-## Building
+All of these are pre-releases. Each mod's page says what testing it has had.
 
-Needs the .NET SDK, the game's managed DLLs and BepInEx (see each csproj's `GameManaged` and `Pack` properties; give your
-own with `-p:GameManaged=... -p:Pack=...`, or in a git-ignored `Directory.Build.rsp`). Extermination Crew's DLL (a soft
-dependency of the framework) is read from its repo cloned next to this one, or `-p:ExterminationCrewDll=...`.
+## Licence and credits
 
-```sh
-dotnet build MonsterMods.sln -c Release
-```
+Code: GPL-3.0 ([LICENSE](LICENSE)). Models and sounds are other people's work and keep their own licences: see the
+Credits section of each monster's page.
 
-The monsters reference the framework project in this repo (`-p:MonsterFrameworkDll=...` to build against a released DLL
-instead). Asset bundles are built with Unity from each monster's `model/` folder (not in the repo) by
-`framework/tools/build_monster.sh`; the built bundles are in `src/<Name>/Assets/`.
-
-## Licence
-
-Code: GPL-3.0 (LICENSE). Models and sounds keep their own licences: see each monster's README (Credits).
+Developer notes (building, releases, making your own monster): [DEVELOPERS.md](DEVELOPERS.md).
