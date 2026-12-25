@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 using UnityEngine;
@@ -45,7 +44,7 @@ namespace MonsterFramework
     ///   Proc. R. Soc. B 276, 2009); runners hold their elbows bent near 90°.
     /// - Leaning: a body (or a hovering machine's thrust) tilts so that its push matches the acceleration: lean = atan(a / g)
     ///   forward when speeding up, and atan(v·ω / g) into a turn (a turn of rate ω at speed v needs a sideways acceleration
-    ///   v·ω), as a cyclist or a quadcopter does (Mahony, Kumar and Corke, IEEE Robotics & Automation Magazine 19(3), 2012).</summary>
+    ///   v·ω), as a cyclist or a quadcopter does (Mahony, Kumar and Corke, IEEE Robotics &amp; Automation Magazine 19(3), 2012).</summary>
     internal static class Limbs
     {
         internal const float G = 9.81f;

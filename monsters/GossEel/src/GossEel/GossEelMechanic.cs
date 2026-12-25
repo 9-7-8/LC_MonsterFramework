@@ -51,6 +51,7 @@ namespace GossEel
         float lastFed, lastHawkSeen, nextLook, nextGrabTry;
 
 
+        /// <inheritdoc/>
         public override void OnSpawn()
         {
             spawnAt = Monster.transform.position;
@@ -64,6 +65,7 @@ namespace GossEel
             if (Monster.IsOwner) SetUpRing();
         }
 
+        /// <inheritdoc/>
         public override void OnUpdate()
         {
             if (!appeared && Time.time >= showBy) Show();
@@ -72,6 +74,7 @@ namespace GossEel
 
         // ---------------- the owner's decisions ----------------
 
+        /// <inheritdoc/>
         public override bool OnOwnerInterval()
         {
             var flight = Monster.Flight;
@@ -306,6 +309,7 @@ namespace GossEel
 
         // ---------------- players ----------------
 
+        /// <inheritdoc/>
         public override void OnHurt(int damage, PlayerControllerB by)
         {
             if (!Monster.IsOwner || by == null) return;
@@ -387,7 +391,7 @@ namespace GossEel
             Monster.inSpecialAnimation = true;
             g.inSpecialAnimation = true;
             if (g.IsOwner && g.agent != null && g.agent.enabled) g.agent.isStopped = true;
-            try { g.creatureAnimator?.SetTrigger("EatPlayer"); } catch { }   // [the laptop checks] the giant's eating animation trigger
+            try { g.creatureAnimator?.SetTrigger("EatPlayer"); } catch { }   // the giant's eating animation; without it the eel is still eaten
             body.Thrash = true;
             Monster.Motion.LookAt = null;
             if (Monster.IsOwner) { prey = null; player = null; SetAngry(null); }
@@ -426,6 +430,7 @@ namespace GossEel
             if (Monster.IsOwner && !Monster.isEnemyDead) Climb(Monster.transform.position);
         }
 
+        /// <inheritdoc/>
         public override void OnDeath()
         {
             if (giant != null) ReleaseGiant();   // eaten or killed in its hand: the giant gets on with its day
@@ -434,6 +439,7 @@ namespace GossEel
 
         // ---------------- messages ----------------
 
+        /// <inheritdoc/>
         public override void OnMessage(int code, int value)
         {
             switch (code)
@@ -498,8 +504,10 @@ namespace GossEel
         MonsterAI ai;
         readonly List<(Transform bone, Quaternion rest, Vector3 axis, float along)> spine = new List<(Transform, Quaternion, Vector3, float)>();
         float phase, amount;
+        /// <summary>True while it struggles in a giant's hand: the wave is faster and bigger.</summary>
         public bool Thrash { get; set; }
 
+        /// <summary>Finds the spine bones of this eel's model. Called once by its mechanic.</summary>
         public void Init(MonsterAI m)
         {
             ai = m;

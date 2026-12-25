@@ -94,7 +94,7 @@ namespace MonsterFramework
         /// <summary>It was hit.</summary>
         public void Flinch() => flinchAt = Time.time;
         /// <summary>It was put somewhere at once (Flight.Place): that jump isn't movement, so it neither pitches, banks nor
-        /// leans from it (0.1.21: a flier placed 30 m lower was still nosed down about 50 degrees most of a second later).</summary>
+        /// leans from it (a flier placed 30 m lower was still nosed down about 50 degrees most of a second later).</summary>
         internal void Teleported()
         {
             lastPos = transform.position; lastYaw = transform.eulerAngles.y;
@@ -124,7 +124,7 @@ namespace MonsterFramework
             prevSpeed = speed;
             Vector3 pos; Quaternion rot; Vector3 scale;
             strike = ai.Type?.Spec.Strike ?? Strike.Default;
-            // only a monster with its own Strike: a Shuffle monster without one moves as in 0.1.18
+            // only a monster with its own Strike: a Shuffle monster without one keeps its plain shuffle
             if (shuffle != null && ai.Type?.Spec.Strike != null) { shuffle.Strike = strike.At(Time.time - lungeAt); shuffle.StrikeArms = strike.Arms; }
             switch (gait)
             {
@@ -158,7 +158,7 @@ namespace MonsterFramework
                         want = Quaternion.RotateTowards(headRest, look, 35f);
                     }
                 }
-                // 0.1.17: the look is kept apart from what a gait adds to the head this frame, so it doesn't build up
+                // the look is kept apart from what a gait adds to the head this frame, so it doesn't build up
                 if (!lookSet) { lookRot = head.localRotation; lookSet = true; }
                 lookRot = Quaternion.Slerp(lookRot, want, 6f * dt);
                 head.localRotation = lookRot;

@@ -48,7 +48,7 @@ namespace ViroxDrone
         // owner
         int goalCode = -1; float channelEnd = -1f, rechannelAt;
         readonly HashSet<int> unreachable = new HashSet<int>();
-        EntranceTeleport door; float nextDoorThought, preyHitAt;
+        EntranceTeleport door; float nextDoorThought;
         readonly HashSet<EntranceTeleport> doorsTried = new HashSet<EntranceTeleport>();
         // every computer: looks (channelPlayer is the code of the body being worked on, -1 for none)
         int channelPlayer = -1; float channelStarted, nextTwitch, flashAt = -10f, phase;
@@ -68,6 +68,7 @@ namespace ViroxDrone
         static string CapText => Capped ? $"at most {Plugin.MaxDrones.Value}" : "no cap";
         static PlayerControllerB[] Players => StartOfRound.Instance != null ? StartOfRound.Instance.allPlayerScripts : new PlayerControllerB[0];
 
+        /// <inheritdoc/>
         public override void OnSpawn()
         {
             bornAt = Time.time;
@@ -80,9 +81,11 @@ namespace ViroxDrone
             if (Monster.IsServer) Monster.PlaySound("spawn");   // empty slot until she picks one
         }
 
+        /// <inheritdoc/>
         public override bool OnHitPlayer(PlayerControllerB player, ref int damage) => Time.time - bornAt > 2f && !fleeing && !TooFewToSting;   // a drone running away, or alone, doesn't sting
 
         // ---------------- the owner's decisions (five times a second) ----------------
+        /// <inheritdoc/>
         public override bool OnOwnerInterval()
         {
 #if DEBUG
@@ -102,7 +105,7 @@ namespace ViroxDrone
         bool Decide()
         {
 #endif
-            return AvoidMines(DecideCore());   // 0.1.8: a calm drone's way is kept clear of landmines (ViroxDroneMechanic.Hazards.cs)
+            return AvoidMines(DecideCore());   // a calm drone's way is kept clear of landmines (ViroxDroneMechanic.Hazards.cs)
         }
 
         bool DecideCore()
@@ -316,6 +319,7 @@ namespace ViroxDrone
             if (Monster.currentBehaviourStateIndex == 0 && (Monster.currentSearch == null || !Monster.currentSearch.inProgress)) Monster.StartSearch(Monster.transform.position);
         }
 
+        /// <inheritdoc/>
         public override void OnHurt(int damage, PlayerControllerB by)
         {
             if (Monster.IsOwner && channelEnd > 0f) StopChannel();   // a hit breaks its concentration; it comes back later
@@ -394,10 +398,11 @@ namespace ViroxDrone
             var clip = e.doorAudios[Random.Range(0, e.doorAudios.Length)];
             if (clip == null) return;
             e.entrancePointAudio.PlayOneShot(clip);
-            try { WalkieTalkie.TransmitOneShotAudio(e.entrancePointAudio, clip); } catch { }
+            try { WalkieTalkie.TransmitOneShotAudio(e.entrancePointAudio, clip); } catch { }   // the door sound has played; only its echo over walkie-talkies is lost
         }
 
         // ---------------- messages ----------------
+        /// <inheritdoc/>
         public override void OnMessage(int code, int value)
         {
             switch (code)
@@ -445,6 +450,7 @@ namespace ViroxDrone
         }
 
         // ---------------- looks (every computer) ----------------
+        /// <inheritdoc/>
         public override void OnUpdate()
         {
             float now = Time.time;
@@ -474,7 +480,6 @@ namespace ViroxDrone
         {
             if (Time.time < nextTwitch) return;
             nextTwitch = Time.time + Random.Range(0.12f, 0.35f) * (1f - 0.5f * k);
-            var players = Players;
             var body = PlayerBody(channelPlayer);   // only a crew member's ragdoll twitches; other bodies just get the glow
             if (body == null || body.bodyParts == null || body.bodyParts.Length == 0) return;
             var rb = body.bodyParts[Random.Range(0, body.bodyParts.Length)];
@@ -482,6 +487,7 @@ namespace ViroxDrone
             if (k > 0.7f) foreach (var r in body.bodyParts) if (r != null && !r.isKinematic) r.AddForce(Vector3.up * 0.6f, ForceMode.Impulse);
         }
 
+        /// <inheritdoc/>
         public override void OnDeath()
         {
             drones.Remove(Monster);

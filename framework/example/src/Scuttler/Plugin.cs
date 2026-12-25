@@ -12,6 +12,7 @@ namespace Scuttler
     [BepInDependency(MonsterFramework.Plugin.Guid)]
     public class Plugin : BaseUnityPlugin
     {
+        /// <summary>The plugin's BepInEx id, its display name and its version.</summary>
         public const string Guid = "nine78.example.scuttler", Name = "Scuttler", Version = "0.1.0";
 
         void Awake()
@@ -24,7 +25,8 @@ namespace Scuttler
                 Model = bundle.LoadAsset<GameObject>("Monster"),
                 Health = 3,
                 Damage = 20,
-                Speed = 3f, ChaseSpeed = 6f,
+                Speed = 3f,
+                ChaseSpeed = 6f,
                 Where = Where.Inside,
                 Spawns = "All = 15",
                 PowerLevel = 1f,

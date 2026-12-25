@@ -16,6 +16,7 @@ A memory pass. Nothing changes for a monster until its asset bundle is built aga
   already in the API changed, and a mod built for 0.1.22 works as it is.
 - The glow check remembers each different mix of features of the game's glowing materials once, not once per material
   (thousands of small lists in a big pack). What it decides and what it logs are the same.
+- Code clean-up in the framework and the three monsters; no change in behaviour.
 
 ## 0.1.22
 - Self-test (Debug builds only): the "graphics card draws it where its drawn mesh is" check now measures the model's shape

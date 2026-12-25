@@ -4,33 +4,33 @@ using UnityEngine.AI;
 
 namespace ViroxDrone
 {
-    /// <summary>The game's map hazards (0.1.8, her words 2026-12-20: "Drones while calmly walking should avoid walking into
+    /// <summary>The game's map hazards (her words 2026-12-20: "Drones while calmly walking should avoid walking into
     /// landmines and should flee from turrets"). All on the owner.
-    /// - Where the line is: 0.1.5's trap rule (<see cref="Trap"/>) is about mobs (EnemyAI) that can't move: the Vile Vending
+    /// - Where the line is: the trap rule (<see cref="Trap"/>) is about mobs (EnemyAI) that can't move: the Vile Vending
     ///   Machine and the others Extermination Crew lists. It stays: they're still ignored. The game's Landmine and Turret are
     ///   map objects, not mobs, so that rule never covered them; they are handled here, by name, as the exceptions.
     /// - Landmines: a calm drone (not running, not chasing a player, not fighting) checks its path every decision; a path
     ///   that passes within <see cref="MineClear"/> of a live mine gets a detour point beside the mine (held every frame so
     ///   nothing else overwrites it), and a goal that can't be reached without passing one is given up. A last guard stops it
     ///   dead if it's ever about to step within <see cref="MineStop"/> of one.
-    /// - Tour Bus (0.1.10, her answer 2026-12-20: route round it like a landmine): Lethal Anomalies' parked bomb explodes on
+    /// - Tour Bus (her answer 2026-12-20: route round it like a landmine): Lethal Anomalies' parked bomb explodes on
     ///   touch, so a calm drone keeps half its collider diagonal + <see cref="BusMargin"/> from its middle, with the same
     ///   detour, give-up and last guard as a mine (Wandering/AvoidMines). Otherwise it stays ignored, as a trap.
-    /// - Trap mobs that shoot (0.1.9): a fixed list by AI class (only Lethal Anomalies' Spark Tower), fled like a turret.
+    /// - Trap mobs that shoot: a fixed list by AI class (only Lethal Anomalies' Spark Tower), fled like a turret.
     /// - Turrets: a live turret is a threat when the drone is within its 30 m reach, in a clear line from it, and either
     ///   inside its sweep (its turning range, plus a margin) or the turret is charging, firing or berserk. The swarm runs from
     ///   it with the same flee as from a monster (SwarmFlee).</summary>
     public partial class ViroxDroneMechanic
     {
         internal const float MineClear = 1.6f, MineStop = 0.9f, TurretReach = 30f, TurretMargin = 15f;
-        /// <summary>Tour Bus (0.1.10): it explodes when touched (30 m kill range), so the way round keeps this far beyond its
+        /// <summary>Tour Bus: it explodes when touched (30 m kill range), so the way round keeps this far beyond its
         /// own collider footprint (half its diagonal), and the last guard stops this far beyond the footprint.</summary>
         internal const float BusMargin = 2f, BusStopMargin = 1f;
         static readonly List<Turret> turrets = new List<Turret>();
         static float hazardsAt = -10f;
         static readonly HashSet<string> loggedHazard = new HashSet<string>();
 
-        /// <summary>Something a calm drone walks round: a landmine, or a Tour Bus (0.1.10). Center is where it is (a mine
+        /// <summary>Something a calm drone walks round: a landmine, or a Tour Bus. Center is where it is (a mine
         /// follows its transform), Clear how far its path keeps from it, Stop where the last guard stops it.</summary>
         internal sealed class Obstacle
         {
@@ -95,7 +95,7 @@ namespace ViroxDrone
                 if (f.done?.GetValue(bus) is bool done && done) return false;
                 if (f.started?.GetValue(bus) is bool started && started) return false;   // too late: walking round won't help
             }
-            catch { }
+            catch { }   // a bus that can't be read is treated as still live: the drones keep clear of it
             return true;
         }
 
@@ -210,7 +210,7 @@ namespace ViroxDrone
             }
         }
 
-        // ---------------- trap mobs that shoot (0.1.9) ----------------
+        // ---------------- trap mobs that shoot ----------------
         // Her answer 2026-12-20: drones flee modded traps that attack from a distance, the same way as turrets. A fixed list
         // by AI class, read in each mod's code: of the trap mobs (Extermination Crew's list and the pack's mods) only Lethal
         // Anomalies' Spark Tower strikes from afar (lightning at anyone within its Effective Range, 30 m by default, in a clear
@@ -227,7 +227,7 @@ namespace ViroxDrone
             var type = t.GetType();
             if (!rangeField.TryGetValue(type, out var f))
                 rangeField[type] = f = rangedTrapRange.TryGetValue(type.Name, out var name) ? HarmonyLib.AccessTools.Field(type, name) : null;
-            try { if (f?.GetValue(t) is float r && r > 0f) return Mathf.Min(r, 120f); } catch { }
+            try { if (f?.GetValue(t) is float r && r > 0f) return Mathf.Min(r, 120f); } catch { }   // unreadable: the turret's reach stands in
             return TurretReach;
         }
 

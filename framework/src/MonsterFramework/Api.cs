@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using BepInEx;
 using GameNetcodeStuff;
 using UnityEngine;
@@ -8,7 +7,15 @@ using UnityEngine;
 namespace MonsterFramework
 {
     /// <summary>Where a monster lives.</summary>
-    public enum Where { Inside, Outside, Daytime }
+    public enum Where
+    {
+        /// <summary>In the building.</summary>
+        Inside,
+        /// <summary>Outdoors, with the game's outside monsters.</summary>
+        Outside,
+        /// <summary>Outdoors, with the game's daytime creatures.</summary>
+        Daytime
+    }
 
     /// <summary>How a monster goes about hunting. Its own mechanic (<see cref="MonsterMechanic"/>) comes on top.</summary>
     public enum HuntStyle
@@ -84,6 +91,7 @@ namespace MonsterFramework
         /// <summary>Seconds a chase goes on after it last saw the player (6 = it keeps searching a while; 1 = it gives up as
         /// soon as the player is out of sight).</summary>
         public float LoseSightAfter = 6f;
+        /// <summary>Where it lives: in the building, outdoors, or with the daytime creatures.</summary>
         public Where Where = Where.Inside;
         /// <summary>Which moons and how often, as "moon = weight" separated by commas. Moon names as the game writes them
         /// ("Experimentation"), or All, Vanilla, Modded. Weights are against the moon's other monsters (vanilla ones are 1 to 100).</summary>
@@ -92,6 +100,7 @@ namespace MonsterFramework
         public float PowerLevel = 1f;
         /// <summary>At most this many at once.</summary>
         public int MaxCount = 2;
+        /// <summary>How it treats players. Custom leaves every decision to its <see cref="Mechanic"/>.</summary>
         public HuntStyle Behaviour = HuntStyle.Hunter;
         /// <summary>Its unique mechanic: a class deriving from <see cref="MonsterMechanic"/> (one made for each monster).</summary>
         public Type Mechanic;
@@ -143,6 +152,7 @@ namespace MonsterFramework
     /// <see cref="OnOwnerInterval"/> for decisions and the others for effects.</summary>
     public abstract class MonsterMechanic
     {
+        /// <summary>The monster this mechanic belongs to.</summary>
         public MonsterAI Monster { get; internal set; }
         /// <summary>When the monster appears.</summary>
         public virtual void OnSpawn() { }
@@ -206,8 +216,11 @@ namespace MonsterFramework
         static float Smooth(float x) { x = Mathf.Clamp01(x); return x * x * (3f - 2f * x); }
     }
 
+    /// <summary>What a monster mod, or any other mod, calls: registering a monster, hurting one, events, and the memory calls.
+    /// Unity's main thread only.</summary>
     public static class Api
     {
+        /// <summary>The framework's version, as in its plugin attribute.</summary>
         public static string Version => Plugin.Version;
 
         /// <summary>Adds a monster. Call from your plugin's Awake. Returns its type (null if turned off in the settings or invalid).</summary>
@@ -329,6 +342,7 @@ namespace MonsterFramework
 
         /// <summary>Health left (hits) and the most it can have.</summary>
         public static int HealthOf(EnemyAI monster) => monster != null ? monster.enemyHP : 0;
+        /// <summary>The health a framework monster started with (0 for any other monster).</summary>
         public static int MaxHealthOf(EnemyAI monster) => monster is MonsterAI m ? m.MaxHealth : 0;
 
         /// <summary>A framework monster appeared (every computer).</summary>

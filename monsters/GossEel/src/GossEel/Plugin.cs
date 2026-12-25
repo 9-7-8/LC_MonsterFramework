@@ -18,6 +18,7 @@ namespace GossEel
     [BepInDependency(MonsterFramework.Plugin.Guid)]
     public class Plugin : BaseUnityPlugin
     {
+        /// <summary>The plugin's BepInEx id, its display name and its version.</summary>
         public const string Guid = "nine78.gosseel", Name = "Goss Eel", Version = "0.1.1";
         internal static ManualLogSource Log;
         internal static ConfigEntry<string> PrimaryPrey, OtherPrey, Avoid;
@@ -67,7 +68,9 @@ namespace GossEel
                 Health = 5,                            // [her choice] five shovel hits: tougher than a hawk, still killable
                 Damage = 30,                           // [her choice] a bite takes almost a third of a player's health
                 AttackCooldown = 1.5f,
-                Speed = 8f, ChaseSpeed = 14f,          // [her choice] cruising and diving speed: a sprinting player (about 7) can't outrun a dive
+                // [her choice] cruising and diving speed: a sprinting player (about 7) can't outrun a dive
+                Speed = 8f,
+                ChaseSpeed = 14f,
                 SightRange = 80f,                      // the Hunting › SightRange setting is what it uses
                 Where = Where.Outside,
                 Spawns = "All = 20",                   // [her choice] every moon, the framework's usual weight
@@ -84,7 +87,9 @@ namespace GossEel
                 Sounds = MonsterSounds.FromBundle(bundle),   // notice (her steam hiss), move (her engine rumble, looped); the other slots wait for her sounds
                 SoundVolume = 1f,
                 SoundRange = 60f,                      // it's big and high up: heard from far off
-                IdleEvery = 10f, IdleEveryMax = 20f,   // only matters once she gives it idle sounds
+                // only matters once she gives it idle sounds
+                IdleEvery = 10f,
+                IdleEveryMax = 20f,
                 Prey = OtherMonstersHunt.Value,        // so giants hunt it (and only giants: HuntedBy)
                 HuntedBy = "ForestGiantAI",
                 PreyHitEvery = 0f,                     // a giant touching it doesn't wear it down: its mechanic tries a grab

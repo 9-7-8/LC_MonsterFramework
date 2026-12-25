@@ -346,7 +346,7 @@ namespace MonsterFramework
                 if (best > PoorFit && feet.Count == 0)
                 {
                     // the file's pose isn't the bind pose turned (an animation frame far from it): stand the skeleton's line
-                    // (top weighted bone to head) the way the file had it, as before 0.1.2
+                    // (top weighted bone to head) the way the file had it
                     turn = Quaternion.identity; how = "the file's pose doesn't match, so by the top-bone-to-head line";
                     int Depth(Transform t) { int d = 0; while (t != null) { d++; t = t.parent; } return d; }
                     var top = bones.OrderBy(Depth).First();

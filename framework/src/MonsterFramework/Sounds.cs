@@ -15,6 +15,7 @@ namespace MonsterFramework
     /// (idle_1, idle_2 …): one is picked at random each time, the same one on every computer.</summary>
     public static class MonsterSounds
     {
+        /// <summary>The standard event names, which are also the sound files' names in the bundle.</summary>
         public const string Idle = "idle", Move = "move", Notice = "notice", Attack = "attack", Hurt = "hurt", Stun = "stun", Die = "die";
 
         /// <summary>Older names for the standard events (the first version's Roar/Hurt/Die/Attack files).</summary>

@@ -8,7 +8,7 @@ using Object = UnityEngine.Object;
 
 namespace ViroxDrone.Tests
 {
-    /// <summary>Design tests 22 and 23 (0.1.8, her words 2026-12-20: "Drones while calmly walking should avoid walking into
+    /// <summary>Design tests 22 and 23 (her words 2026-12-20: "Drones while calmly walking should avoid walking into
     /// landmines and should flee from turrets"), solo with --vd-test: 22 a calm drone going to a body along a straight line with
     /// a mine in the middle walks round it; 23 a drone in front of a live turret runs. Test 20 (a body beside a Vile Vending
     /// Machine still gets raised) is unchanged and still runs.</summary>

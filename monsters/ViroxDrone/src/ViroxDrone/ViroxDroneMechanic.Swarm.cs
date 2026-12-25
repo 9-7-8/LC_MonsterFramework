@@ -161,10 +161,10 @@ namespace ViroxDrone
                 if (Time.time >= nextCall) { nextCall = Time.time + 1f; CallIn(p.transform.position, null); }
                 return true;   // the framework's chase moves it
             }
-            // 0.1.8: a turret that could shoot it (in reach, in a clear line, in its sweep or already firing): the swarm runs
+            // a turret that could shoot it (in reach, in a clear line, in its sweep or already firing): the swarm runs
             var turret = TurretThreat();
             if (turret != null) { if (fightTarget != null) EndFight(); SwarmFlee(turret.centerPoint.position); return true; }
-            // 0.1.9: a trap mob that shoots (the Spark Tower), the same way
+            // a trap mob that shoots (the Spark Tower), the same way
             var shooter = RangedTrapThreat();
             if (shooter != null) { if (fightTarget != null) EndFight(); SwarmFlee(shooter.transform.position); return true; }
             // a monster it isn't enough to kill, or one that can't be killed: the whole swarm runs (the user 2026-12-17: "The swarm
@@ -210,7 +210,7 @@ namespace ViroxDrone
             {
                 if (t == null || t.isEnemyDead || t.enemyType == null || Bodies.IsDrone(t) || t.isOutside != Monster.isOutside || t.transform.position.y < -5000f) continue;
                 if (Harmless(t)) continue;   // the user picked "Ignore harmless": only what can hurt them is run from
-                if (Trap(t)) continue;       // 0.1.5: a trap can't come after them (a Vile Vending Machine kept them off a body); one that shoots is RangedTrapThreat's (0.1.9)
+                if (Trap(t)) continue;       // a trap can't come after them (a Vile Vending Machine kept them off a body); one that shoots is RangedTrapThreat's
                 float d = Vector3.Distance(t.transform.position, me);
                 if (d > Plugin.SwarmSight.Value || d >= best || !Sees(t.transform.position, Plugin.SwarmSight.Value)) continue;
                 if (here < 0) here = DronesNear(me, Plugin.FightCallRange.Value);
@@ -251,7 +251,7 @@ namespace ViroxDrone
             return why != null;
         }
 
-        // ---------------- traps (0.1.5) ----------------
+        // ---------------- traps ----------------
         // Play night 2026-12-20: "Virox Drones flee a VileVendingMachine: 1 near, 3 needed", so a drone ran from a body lying next
         // to a vending machine instead of raising it. A mob that can't move can't chase them: it isn't run from, fought, or
         // counted as the hitter. Extermination Crew decides what's a trap when it's installed (its Api.IsTrap, read by
@@ -276,7 +276,7 @@ namespace ViroxDrone
                 Plugin.Log.LogInfo($"Traps the drones ignore: {(ecIsTrap != null ? "Extermination Crew's list" : "known AI classes and mobs with no navigation agent")}");
             }
             string why = null;
-            if (ecIsTrap != null) { try { if (ecIsTrap(t.enemyType)) why = "Extermination Crew's trap"; } catch { } }
+            if (ecIsTrap != null) { try { if (ecIsTrap(t.enemyType)) why = "Extermination Crew's trap"; } catch { } }   // it can't say: not counted as a trap
             else if (trapClasses.Contains(t.GetType().Name)) why = "it can't move";
             else if (t.agent == null && t.GetComponentInChildren<NavMeshAgent>() == null) why = "no navigation agent";
             if (why != null && loggedTrap.Add(t.enemyType.enemyName)) Plugin.Log.LogInfo($"Virox Drones ignore a {t.enemyType.enemyName}: a trap ({why})");
@@ -429,7 +429,7 @@ namespace ViroxDrone
             bool ecda = false;
             if (EcdaPatchesOn())
             {
-                try { ecda = (bool)ecdaEnabled.Invoke(null, new object[] { type.enemyName }); } catch { }
+                try { ecda = (bool)ecdaEnabled.Invoke(null, new object[] { type.enemyName }); } catch { }   // it can't say: the game's own canDie decides
                 if (ecda) { why = "ECD"; return true; }
                 if (!type.canDie) { why = "ECD switch off"; return false; }
             }
@@ -516,7 +516,7 @@ namespace ViroxDrone
             int hit = Mathf.Max(1, Plugin.MonsterSting.Value);
             if (t is MonsterAI mt) Api.Damage(mt, hit, null);
             else t.HitEnemyOnLocalClient(hit, (at - Monster.transform.position).normalized, null, true, -1);
-            Api.Strike(Monster);   // 0.1.6: the sting shows on monsters too (framework 0.1.19)
+            Api.Strike(Monster);   // the sting shows on monsters too (framework 0.1.19)
             Monster.PlaySound("attack");
             foreach (var k in stingsOn.Keys.Where(k => k == null || k.isEnemyDead).ToList()) stingsOn.Remove(k);
             if (!stingsOn.TryGetValue(t, out var s) || t.enemyHP < s.hp) s = (0, t.enemyHP);   // health went down: it can be hurt, count again

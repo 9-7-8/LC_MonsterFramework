@@ -2,7 +2,6 @@ using System.Collections;
 using System.Linq;
 using MonsterFramework;
 using UnityEngine;
-using Object = UnityEngine.Object;
 
 namespace ViroxDrone.Tests
 {
@@ -180,7 +179,7 @@ namespace ViroxDrone.Tests
                 KillDrones();
             }
 
-            // ---------------- 21. a sting you can see (0.1.6) ----------------
+            // ---------------- 21. a sting you can see ----------------
             /// <summary>One drone 3 m in front of the player strikes (Api.Strike, as on a hit): its model draws back, then goes
             /// well forward; a picture mid-sting.</summary>
             IEnumerator StingTest()

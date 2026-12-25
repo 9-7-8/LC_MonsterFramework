@@ -37,8 +37,11 @@ namespace ViroxDrone.Tests
                 bool fleeWas = Plugin.FleeFromPlayers.Value, huntWas = Plugin.HuntMonsters.Value, fleeMonWas = Plugin.FleeFromMonsters.Value;
                 Plugin.FleeFromPlayers.Value = false; Plugin.HuntMonsters.Value = false; Plugin.FleeFromMonsters.Value = false;   // test 7 needs a drone that stays for its hunter
                 if (Has("--mb-lan-join")) { yield return LanJoiner(); Plugin.FleeFromPlayers.Value = fleeWas; Plugin.HuntMonsters.Value = huntWas; Plugin.FleeFromMonsters.Value = fleeMonWas; Finish(); yield break; }
-                if (Has("--mb-lan-host")) { NoNaturalSpawns(); yield return Clean(); yield return LanHost();   // run 9: Crew Expendable's 6 bodies on the moon drew the drone first
-                     Plugin.FleeFromPlayers.Value = fleeWas; Plugin.HuntMonsters.Value = huntWas; Plugin.FleeFromMonsters.Value = fleeMonWas; Finish(); yield break; }
+                if (Has("--mb-lan-host"))
+                {
+                    NoNaturalSpawns(); yield return Clean(); yield return LanHost();   // run 9: Crew Expendable's 6 bodies on the moon drew the drone first
+                    Plugin.FleeFromPlayers.Value = fleeWas; Plugin.HuntMonsters.Value = huntWas; Plugin.FleeFromMonsters.Value = fleeMonWas; Finish(); yield break;
+                }
                 NoNaturalSpawns();
                 if (Wants(6)) { yield return Clean(); yield return Run(); }
                 if (Wants(7)) { yield return Clean(); yield return PreyTest(); }

@@ -92,6 +92,7 @@ namespace MonsterFramework
             return hunters.Contains(e.GetType().Name) || named.Contains(e.GetType().Name);
         }
 
+        // A hunting class's own DoAIInterval: right after its decision step, the one place its destination can be changed for a tick.
         static void AfterInterval(EnemyAI __instance)
         {
             try { Steer(__instance, sightSetting?.Value ?? 20f); }

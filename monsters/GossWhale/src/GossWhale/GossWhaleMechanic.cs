@@ -33,7 +33,7 @@ namespace GossWhale
 
         int mode = Cruise;
         float lift, phase, scale = 1f;
-        Transform model, collision, scan, eye, voice, glowLightGo;
+        Transform model, collision, scan, eye, voice;
         Vector3 modelRest, collisionRest, scanRest, eyeRest, voiceRest; Quaternion modelRot;
         BoxCollider box;
 
@@ -66,6 +66,7 @@ namespace GossWhale
         Color CurrentGlow((Renderer r, int i, Color baseGlow) g) { g.r.GetPropertyBlock(block, g.i); return block.GetColor("_EmissiveColor"); }
 
         // ---------------- spawn ----------------
+        /// <inheritdoc/>
         public override void OnSpawn()
         {
             var root = Monster.transform;
@@ -135,6 +136,7 @@ namespace GossWhale
         }
 
         // ---------------- every frame, every computer ----------------
+        /// <inheritdoc/>
         public override void OnUpdate()
         {
             float dt = Time.deltaTime;
@@ -194,6 +196,7 @@ namespace GossWhale
         }
 
         // ---------------- owner: decisions, five times a second ----------------
+        /// <inheritdoc/>
         public override bool OnOwnerInterval()
         {
             var m = Monster;
@@ -279,7 +282,7 @@ namespace GossWhale
                 grudgeMonster.HitEnemyOnLocalClient(Plugin.HitsOnMonsters.Value, (grudgeMonster.transform.position - Monster.transform.position).normalized, null, false, -1);
         }
 
-        // ---------------- owner, while angry: getting round rocks (0.1.5) ----------------
+        // ---------------- owner, while angry: getting round rocks ----------------
         // Filmed 2026-12-19: chasing a player, it pushed its head into a rock and stayed there 6+ s. The monster itself walks
         // the ground's navigation mesh with a small radius, so its 24 m body, floating above, isn't kept out of rocks, cliffs
         // or buildings. Five times a second (with the owner's decisions) one box the size of its body's cross-section is swept
@@ -292,7 +295,7 @@ namespace GossWhale
         static readonly Collider[] overlapHits = new Collider[8];
         int climbSent, climbSeen;
         float climbUntil, detourUntil, lastBlockedAt = -99f, nextStuckCheck, stuckLastDist;
-        // 0.1.6: a climb is held at most MaxClimb seconds, then none for ClimbRest; near the target with a clear line it dives
+        // a climb is held at most MaxClimb seconds, then none for ClimbRest; near the target with a clear line it dives
         const float MaxClimb = 8f, ClimbRest = 3f;
         float climbStarted = -1f, noClimbUntil;
         bool loggedDive;
@@ -321,7 +324,7 @@ namespace GossWhale
             fwd.Normalize();
             float climbLimit = Plugin.CruiseHeight.Value + 12f;
 
-            // 0.1.6: close enough to dive, and nothing solid on the straight line from its head to the target: let any climb
+            // close enough to dive, and nothing solid on the straight line from its head to the target: let any climb
             // go and dive, even if its body brushes a tree on the way down (a 24 m body among trees never "fits" otherwise)
             if (side <= Plugin.DiveDistance.Value)
             {
@@ -335,7 +338,7 @@ namespace GossWhale
                 }
             }
             else loggedDive = false;
-            // 0.1.6: no climb is held more than MaxClimb seconds, whatever is in the way
+            // no climb is held more than MaxClimb seconds, whatever is in the way
             if (climbSent > 0 && climbStarted >= 0f && now - climbStarted > MaxClimb)
             {
                 ReleaseClimb(now, ClimbRest);
@@ -436,7 +439,7 @@ namespace GossWhale
         /// <summary>Players and monsters aren't rocks (they're not on these layers anyway; this is in case a mod puts them there).</summary>
         static bool Ignored(Collider c) => c == null || c.GetComponentInParent<EnemyAI>() != null || c.GetComponentInParent<PlayerControllerB>() != null || IsTree(c);
 
-        /// <summary>0.1.6: trees don't block it (it brushes through them); only rock, ground and buildings do.</summary>
+        /// <summary>Trees don't block it (it brushes through them); only rock, ground and buildings do.</summary>
         static bool IsTree(Collider c)
         {
             for (var t = c.transform; t != null; t = t.parent)
@@ -511,6 +514,7 @@ namespace GossWhale
         void SetMode(int m) { if (mode == m) return; Monster.SendToAll(MsgMode, m); }
         void SendGrudge(string key, int code, int value) { if (sentGrudge == key) return; sentGrudge = key; Monster.SendToAll(code, value); }
 
+        /// <inheritdoc/>
         public override void OnMessage(int code, int value)
         {
             switch (code)
@@ -538,6 +542,7 @@ namespace GossWhale
         public override bool OnHitPlayer(PlayerControllerB player, ref int damage) =>
             mode == Angry && player != null && grudgePlayerId >= 0 && (int)player.playerClientId == grudgePlayerId;
 
+        /// <inheritdoc/>
         public override void OnHurt(int damage, PlayerControllerB by)
         {
             // a monster or blast that hurts it again keeps it angry (the blame comes from OnBlast)
@@ -667,7 +672,6 @@ namespace GossWhale
                 light.type = LightType.Point; light.shadows = LightShadows.None; light.range = Mathf.Max(10f, any ? Mathf.Max(b.size.x, b.size.z) * 1.5f : 20f);
                 lightData = go.AddComponent<HDAdditionalLightData>();
                 lightData.SetIntensity(Plugin.LightLumens.Value, LightUnit.Lumen);
-                glowLightGo = go.transform;
             }
             catch (System.Exception x) { Plugin.Log.LogWarning("Goss Whale: no light (" + x.Message + ")"); }
         }
@@ -760,7 +764,7 @@ namespace GossWhale
 
         static int Depth(Transform t) { int d = 0; for (var p = t; p != null; p = p.parent) d++; return d; }
 
-        class SwimBone { public Transform T; public Quaternion Rest; public float S; public int Kind; public Transform Parent; public float Applied; }
+        class SwimBone { public Transform T; public Quaternion Rest; public float S; public int Kind; public Transform Parent; }
         readonly List<SwimBone> swimBones = new List<SwimBone>();
         float swimPhase, swimFreq = 0.18f, swimAmp = 1f;
         float surge;   // metres along the body, in the model holder's space
@@ -802,6 +806,7 @@ namespace GossWhale
         }
 
         // ---------------- death ----------------
+        /// <inheritdoc/>
         public override void OnDeath()
         {
             Alive.Remove(this);

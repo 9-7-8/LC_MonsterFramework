@@ -24,7 +24,9 @@ namespace MonsterFramework
         /// <summary>How fast it speeds up and slows down, in metres a second each second.</summary>
         public float Acceleration { get; set; } = 14f;
         /// <summary>The self-test holds a flier still in the air for its portrait (owner): it neither moves nor sinks.</summary>
+#pragma warning disable CS0649   // only the Debug self-test sets it: a Release build never does
         internal bool Held;
+#pragma warning restore CS0649
         /// <summary>Its velocity (owner; zero elsewhere: see Motion for what others see).</summary>
         public Vector3 Velocity => vel;
 
@@ -129,6 +131,7 @@ namespace MonsterFramework
             h.Patch(m, prefix: new HarmonyMethod(typeof(Flight), nameof(KeepAgentOff)));
         }
 
+        // EnemyAI.SetClientCalculatingAI: see Patch above.
         static bool KeepAgentOff(EnemyAI __instance, bool enable)
         {
             if (!(__instance is MonsterAI m) || m.Type == null || !m.Type.Spec.Flies) return true;

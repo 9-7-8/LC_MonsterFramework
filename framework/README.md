@@ -228,6 +228,7 @@ everyone hears the same clip) and one for mechanics (`MonsterFramework.Mech`). C
 - **Damage**: `HitEnemy` takes `force` hits of health on every computer; the owner kills it at 0. A hit on a player happens
   on that player's computer (`OnCollideWithPlayer` → `DamagePlayer`, cause Mauling), once per cooldown.
 - **Motion** (`Motion.cs`): moves only the model holder and the head bone, from how fast the monster moves and turns.
+- **Named messages** (`Net.cs`): the three messages above; the host passes each on to everyone else.
 - **Hooks** (`Hooks.cs`, all soft dependencies, touched only from `NoInlining` methods when installed):
   - Coroner: `API.Register` per monster; the line is added to Coroner's loaded language tables; before a deadly hit,
     `API.SetCauseOfDeath` on the victim's computer.
@@ -246,6 +247,7 @@ everyone hears the same clip) and one for mechanics (`MonsterFramework.Mech`). C
 | `EverythingCanDieAlternative.Plugin.IsModEnabledForEnemy` | postfix | only when that mod is installed (see above) |
 | `DoAIInterval` of each class in the `Prey` › `Hunters` setting (`CrawlerAI`, `FlowermanAI`...), and of classes a prey names in `HuntedBy` | postfix | steers that monster toward prey it sees; does nothing while no prey is alive |
 | `EnemyAI.SetClientCalculatingAI` | prefix | fliers only: keeps their navigation agent off (the game switches it on every frame); everything else untouched |
+| `RoundManager.FinishGeneratingLevel` | postfix | with `WarmUpWhileLanding`: gets every framework monster ready while the ship lands (`Warmup.cs`) |
 
 `MonsterAI` overrides `EnemyAI.Awake`, `Start`, `Update`, `DoAIInterval`, `OnCollideWithPlayer`, `OnCollideWithEnemy`, `HitEnemy`, `KillEnemy` and `OnDestroy` on
 its own monsters only.

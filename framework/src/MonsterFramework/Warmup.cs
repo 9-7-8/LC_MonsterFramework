@@ -46,6 +46,7 @@ namespace MonsterFramework
             h.Patch(m, postfix: new HarmonyMethod(typeof(Warmup), nameof(LevelReady)));
         }
 
+        // RoundManager.FinishGeneratingLevel: the moon is built and the ship is still coming down, so a short freeze isn't felt.
         static void LevelReady()
         {
             try

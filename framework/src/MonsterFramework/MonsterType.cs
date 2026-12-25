@@ -5,7 +5,6 @@ using System.Linq;
 using BepInEx;
 using BepInEx.Configuration;
 using LethalLib.Modules;
-using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.AI;
 
@@ -18,12 +17,15 @@ namespace MonsterFramework
         /// <summary>A silent 1-sample clip for the game's sound fields it plays without checking for null.</summary>
         internal static AudioClip Silence => silence != null ? silence : (silence = AudioClip.Create("MonsterFramework_silence", 1, 1, 44100, false));
 
-
         internal static readonly List<MonsterType> All = new List<MonsterType>();
 
+        /// <summary>What its mod asked for.</summary>
         public MonsterSpec Spec { get; private set; }
+        /// <summary>The game's own record of this monster (name, power level, prefab).</summary>
         public EnemyType EnemyType { get; private set; }
+        /// <summary>The network prefab the game spawns.</summary>
         public GameObject Prefab { get; private set; }
+        /// <summary>Its name, as in the spec.</summary>
         public string Name => Spec.Name;
         /// <summary>The plugin that registered it.</summary>
         public BaseUnityPlugin Owner { get; private set; }

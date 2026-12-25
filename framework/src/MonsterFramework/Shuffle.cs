@@ -57,15 +57,15 @@ namespace MonsterFramework
         internal bool Legs => thigh[0] != null && thigh[1] != null;
         /// <summary>Set by Motion each frame: how far into a strike it is (0 rest, 1 the peak, below 0 drawing back), and how
         /// far the arms swing out at the peak. While it strikes the gait's own sway, twist, wave and arm swing give way, so the
-        /// strike isn't lost in the shuffle (0.1.19).</summary>
+        /// strike isn't lost in the shuffle.</summary>
         internal float Strike, StrikeArms;
 
         // ---------------- setting up ----------------
         static Bone B(Transform t) => t == null ? null : new Bone { T = t, Rest = t.localRotation, RestScale = t.localScale };
         static string Bare(string n) { n = n.ToLowerInvariant(); int c = n.LastIndexOf(':'); return c >= 0 ? n.Substring(c + 1) : n; }
 
-        /// <summary>Which sign of a turn about <paramref name="axis"/> moves <paramref name="probe"/> along <paramref name="want"/>
-        /// (a 10° test turn, undone).</summary>
+        /// <summary>Which sign of a turn about <paramref name="axis"/> moves <paramref name="probe"/> the way
+        /// <paramref name="score"/> rates highest (a 10° test turn, undone).</summary>
         static float SignFor(Transform bone, Vector3 axis, Transform probe, System.Func<Vector3, float> score)
         {
             if (bone == null || bone.parent == null || probe == null) return 1f;
@@ -306,7 +306,7 @@ namespace MonsterFramework
             rot = Quaternion.Euler(leanF, yaw * calm, leanS + roll * calm);
             scale = Vector3.one;
 
-            Vector3 right = body.right, up = body.up, fwd = body.forward;
+            Vector3 right = body.right, fwd = body.forward;
             // legs: flat shuffling ellipse, 3 cm lift in the last 30% (duty ~0.7), toe drag, pigeon-toed
             if (Legs)
                 for (int s = 0; s < 2; s++)

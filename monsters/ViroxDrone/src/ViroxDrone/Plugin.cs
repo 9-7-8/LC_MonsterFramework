@@ -16,6 +16,7 @@ namespace ViroxDrone
     [BepInDependency(MonsterFramework.Plugin.Guid)]
     public class Plugin : BaseUnityPlugin
     {
+        /// <summary>The plugin's BepInEx id, its display name and its version.</summary>
         public const string Guid = "nine78.viroxdrone", Name = "Virox Drone", Version = "0.1.10";
         internal static ManualLogSource Log;
         internal static ConfigEntry<int> MaxDrones, DronesPerBody;
@@ -49,9 +50,9 @@ namespace ViroxDrone
             SwarmRange = Config.Bind("Swarm", "SwarmRange", 15f, new ConfigDescription("Drones this close together count as one swarm when deciding whether to run from a player.", new AcceptableValueRange<float>(3f, 60f)));
             FleeFromPlayers = Config.Bind("Swarm", "FleeFromPlayers", true, "Drones run from a player (and don't sting) until the swarm is big enough (SwarmToHuntPlayers).");
             FleeFromMonsters = Config.Bind("Swarm", "FleeFromMonsters", true, "The whole swarm runs from a monster it isn't enough to kill (fewer drones near than it needs to fight it, FightBase + FightPerDanger x its danger), and from any monster that can't be killed, whatever its size. A fight that turns (drones die) becomes a retreat.");
-            // 0.1.8, her words 2026-12-20: "Drones while calmly walking should avoid walking into landmines and should flee from turrets"
+            // her words 2026-12-20: "Drones while calmly walking should avoid walking into landmines and should flee from turrets"
             FleeFromTurrets = Config.Bind("Swarm", "FleeFromTurrets", true, "The swarm runs from a turret that could shoot it: within 30 m, in a clear line, and in the turret's sweep or the turret already charging or firing. (Traps that can't shoot, like the Vile Vending Machine, are still ignored.)");
-            // 0.1.9, her answer 2026-12-20: modded traps that attack from a distance are fled like turrets
+            // her answer 2026-12-20: modded traps that attack from a distance are fled like turrets
             FleeFromRangedTraps = Config.Bind("Swarm", "FleeFromRangedTraps", true, "The swarm runs from a trap mob that attacks from a distance (Lethal Anomalies' Spark Tower) when it's within that trap's range and in a clear line from it. Traps that only hurt what touches them, like the Vile Vending Machine, are still ignored.");
             AvoidMines = Config.Bind("Wandering", "AvoidMines", true, "A calm drone (walking about, following, going to a body) walks around landmines and Lethal Anomalies' Tour Bus (a bomb set off by touch), and gives up a goal it can only reach past one. A running or fighting drone doesn't look.");
             SwarmToHuntPlayers = Config.Bind("Swarm", "SwarmToHuntPlayers", 5, new ConfigDescription("Drones it takes, within SwarmRange, before they chase players instead of running.", new AcceptableValueRange<int>(1, 30)));
@@ -63,9 +64,9 @@ namespace ViroxDrone
             LeaveFacility = Config.Bind("Wandering", "LeaveFacility", true, "Drones wander in and out of the facility through its doors, like the Masked. Nothing leads them toward the crew. The host's setting counts.");
             DoorChance = Config.Bind("Wandering", "DoorChance", 0.35f, new ConfigDescription("Every one to two and a half minutes of roaming, the chance a drone heads for the nearest door and goes through.", new AcceptableValueRange<float>(0f, 1f)));
             OtherMonstersHunt = Config.Bind("Wandering", "OtherMonstersHunt", true, "Other monsters hunt drones the way they hunt players (they're often killed off this way). Needs a restart; everyone should use the same setting.");
-            // 0.1.1, her choice 2026-12-19: it walks on the floor now (the framework's Walk gait). A new key, so saved 0.5s don't keep it floating
+            // her choice 2026-12-19: it walks on the floor now (the framework's Walk gait). A new key, so saved 0.5s don't keep it floating
             HoverHeight = Config.Bind("Looks", "FloatHeight", 0f, new ConfigDescription("How high the drone floats above the floor, in metres. 0 = it walks on the floor; above 0 it floats with a slow bob, still moving its legs.", new AcceptableValueRange<float>(0f, 2f)));
-            // 0.1.2: her own movement spec (2026-12-19) as the framework's Shuffle gait; Walk is the 0.1.1 human walk
+            // her own movement spec (2026-12-19) as the framework's Shuffle gait; Walk is the plain human walk
             MoveStyle = Config.Bind("Looks", "Gait", "Shuffle", new ConfigDescription("How the drone moves. Shuffle: hunched and alien, knees bent, feet dragged, a rippling back, a scanning head that freezes to listen, rippling fingers and a lagging, pulsing tube. Walk: an ordinary human walk. Needs a restart.", new AcceptableValueList<string>("Shuffle", "Walk")));
             GlowStrength = Config.Bind("Looks", "GlowStrength", 1f, new ConfigDescription("How strongly the drone glows, times the glow built into the model.", new AcceptableValueRange<float>(0f, 10f)));
             GlowLight = Config.Bind("Looks", "GlowLight", true, "The drone lights up what's around it (a small light, no shadows). Turn off if many drones slow the game.");
@@ -77,15 +78,17 @@ namespace ViroxDrone
             {
                 Name = "Virox Drone",
                 Model = bundle.LoadAsset<GameObject>("Monster"),
-                ModelScale = 0.025f,                   // the model is about 50 units tall: 0.025 makes it about 1.25 m (0.1.4, her ask 2026-12-20: "too short, make them about 25% taller"; was 0.02, Duet's design); check the size the framework logs
+                ModelScale = 0.025f,                   // the model is about 50 units tall: 0.025 makes it about 1.25 m (her ask 2026-12-20: "too short, make them about 25% taller"; was 0.02, Duet's design); check the size the framework logs
                 Health = 2,                            // [her choice] two shovel hits, like a hoarding bug or a snare flea
                 Damage = 10,                           // [her choice] a tenth of a player's health per sting
                 AttackCooldown = 1.2f,
-                // 0.1.6 (her words 2026-12-20: "I think the virox drones dont have an attacking animation"): a sting you can see,
+                // (her words 2026-12-20: "I think the virox drones dont have an attacking animation"): a sting you can see,
                 // framework 0.1.19. [Claude's defaults] it draws back, then jabs 0.6 m forward pitched 30 deg with its arms flung
                 // out 50 deg, over 0.55 s; the shuffle gives way while it stings
                 Strike = new Strike { Distance = 0.6f, Angle = 30f, Seconds = 0.55f, Windup = 0.35f, Arms = 50f },
-                Speed = 2.5f, ChaseSpeed = 3.5f,       // [her choice] slow: a walking player (about 4.6) walks away from it
+                // [her choice] slow: a walking player (about 4.6) walks away from it
+                Speed = 2.5f,
+                ChaseSpeed = 3.5f,
                 SightRange = 18f,
                 LoseSightAfter = 1.5f,                 // her spec: it follows only while it sees you, and gives up soon after
                 Where = Where.Inside,                  // spawns inside; it leaves through the doors (Wandering settings)
@@ -101,7 +104,9 @@ namespace ViroxDrone
                 Sounds = MonsterSounds.FromBundle(bundle),   // all cut from her four Pixabay picks: idle, notice, die, resurrect (tools/cut_sounds.py); move, attack, hurt, stun, flee, rally, follow, hunt, spawn, burst (tools/make_sound_set.py)
                 SoundVolume = 1f,
                 SoundRange = 25f,
-                IdleEvery = 5f, IdleEveryMax = 11f,    // [her choice] it hums often, so it's heard before it's seen
+                // [her choice] it hums often, so it's heard before it's seen
+                IdleEvery = 5f,
+                IdleEveryMax = 11f,
                 SoundsAttractMonsters = true,          // its hum draws Eyeless dogs (blind; they hunt by sound)
                 Prey = OtherMonstersHunt.Value,        // her spec, a setting: other monsters hunt it the way they hunt players
                 PreyHitEvery = 1f,                     // a hunting monster touching it takes a hit off it each second

@@ -130,12 +130,12 @@ namespace ViroxDrone
             if (g == null) return false;
             if (ecBody != null && ecBody.IsInstanceOfType(g))
             {
-                try { type = ByKind((int)ecKind.GetValue(g)); } catch { }
+                try { type = ByKind((int)ecKind.GetValue(g)); } catch { }   // still a monster's body, of a kind that isn't known
                 return true;
             }
             if (veldScrap != null && veldScrap.IsInstanceOfType(g))
             {
-                try { type = veldType?.GetValue(g) as EnemyType; } catch { }
+                try { type = veldType?.GetValue(g) as EnemyType; } catch { }   // still a monster's body, of a kind that isn't known
                 return true;
             }
             if (sbSyncer != null && g.GetComponent(sbSyncer) != null)
@@ -165,7 +165,7 @@ namespace ViroxDrone
             var set = new HashSet<ulong>();
             if (ecBody == null || ecSource == null) return set;
             foreach (var o in UnityEngine.Object.FindObjectsOfType(ecBody))
-                try { var s = (ulong)ecSource.GetValue(o); if (s != 0) set.Add(s); } catch { }
+                try { var s = (ulong)ecSource.GetValue(o); if (s != 0) set.Add(s); } catch { }   // a body that can't say where it came from is left out
             return set;
         }
 
@@ -187,7 +187,7 @@ namespace ViroxDrone
         {
             if (g == null) return Vector3.zero;
             if (ceMiddle != null && ceBody != null && ceBody.IsInstanceOfType(g))
-                try { return (Vector3)ceMiddle.GetValue(g); } catch { }
+                try { return (Vector3)ceMiddle.GetValue(g); } catch { }   // unreadable: the object's own position stands in
             return g.transform.position;
         }
 

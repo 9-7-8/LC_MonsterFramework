@@ -28,6 +28,7 @@ namespace MonsterFramework
 
         /// <summary>Multiplies its speed (1 = normal): for mechanics that speed it up or slow it down. Owner only.</summary>
         public float SpeedBoost { get; set; } = 1f;
+        /// <summary>What moves its model on this computer (walk, strike, flinch, death).</summary>
         public Motion Motion { get; private set; }
         internal const int Roam = 0, Chase = 1, Flee = 2;
         const float Sense = 5f;
@@ -35,6 +36,7 @@ namespace MonsterFramework
         bool roared, wasStunned;
         AudioSource loop;
 
+        /// <summary>Unity's Awake: makes the spawned copy a normal, findable object.</summary>
         public override void Awake()
         {
             base.Awake();
@@ -44,6 +46,7 @@ namespace MonsterFramework
             foreach (var t in GetComponentsInChildren<Transform>(true)) t.gameObject.hideFlags = HideFlags.None;
         }
 
+        /// <summary>Unity's Start: finds its type, sets its health, and adds its movement, mechanic and sounds.</summary>
         public override void Start()
         {
             // Unity copies only serialized fields into a spawned copy, so the type is found by the game's own EnemyType
@@ -80,11 +83,12 @@ namespace MonsterFramework
             StartMoveLoop();
             if (Type != null && Type.Spec.Prey) Prey.Add(this);
             Api.RaiseSpawned(this);
-            try { Warmup.FirstSpawnTimed(Type, timer.ElapsedMilliseconds, glowMs, mechanicMs); } catch (Exception) { }
+            try { Warmup.FirstSpawnTimed(Type, timer.ElapsedMilliseconds, glowMs, mechanicMs); } catch (Exception) { }   // only a timing line for the log
         }
 
         float Speed(bool chasing) => (chasing ? Type?.Spec.ChaseSpeed ?? 6f : Type?.Spec.Speed ?? 3.5f) * (Type?.Speed.Value ?? 1f) * SpeedBoost;
 
+        /// <summary>Every frame, every computer: sounds and the mechanic; on the owner, its speed.</summary>
         public override void Update()
         {
             base.Update();
@@ -98,6 +102,7 @@ namespace MonsterFramework
             agent.speed = currentBehaviourStateIndex == Roam && Type?.Spec.Behaviour == HuntStyle.Ambusher ? 0f : Speed(currentBehaviourStateIndex != Roam);
         }
 
+        /// <summary>The game's decision step (owner): roam, chase or flee by its <see cref="HuntStyle"/>, then the mechanic's turn.</summary>
         public override void DoAIInterval()
         {
             // a monster that slipped off the navigation mesh (spawned at its edge, pushed) is put back on the nearest point,
@@ -120,40 +125,40 @@ namespace MonsterFramework
             switch (currentBehaviourStateIndex)
             {
                 case Roam:
-                {
-                    if (spec?.Behaviour == HuntStyle.Neutral) break;   // leaves everyone alone until hurt (HitEnemy)
-                    var seen = CheckLineOfSightForPlayer(70f, (int)sight, 2);
-                    if (spec?.Behaviour == HuntStyle.Ambusher)
                     {
-                        // waits still: a player close by, or in sight and near, sets it off
-                        var near = StartOfRound.Instance.allPlayerScripts.FirstOrDefault(p => PlayerIsTargetable(p) && Vector3.Distance(p.transform.position, transform.position) < 6f);
-                        if (near == null && seen != null && Vector3.Distance(seen.transform.position, transform.position) < 12f) near = seen;
-                        if (near != null) Begin(near);
+                        if (spec?.Behaviour == HuntStyle.Neutral) break;   // leaves everyone alone until hurt (HitEnemy)
+                        var seen = CheckLineOfSightForPlayer(70f, (int)sight, 2);
+                        if (spec?.Behaviour == HuntStyle.Ambusher)
+                        {
+                            // waits still: a player close by, or in sight and near, sets it off
+                            var near = StartOfRound.Instance.allPlayerScripts.FirstOrDefault(p => PlayerIsTargetable(p) && Vector3.Distance(p.transform.position, transform.position) < 6f);
+                            if (near == null && seen != null && Vector3.Distance(seen.transform.position, transform.position) < 12f) near = seen;
+                            if (near != null) Begin(near);
+                            break;
+                        }
+                        // it also notices anyone close by, whichever way it faces
+                        if (seen == null) seen = StartOfRound.Instance.allPlayerScripts.FirstOrDefault(p => PlayerIsTargetable(p) && Vector3.Distance(p.transform.position, transform.position) < Sense);
+                        if (seen != null) Begin(seen);
+                        else if (spec == null || !spec.Prey) Prey.Steer(this, sight);   // nobody in sight: goes for prey it can see
                         break;
                     }
-                    // it also notices anyone close by, whichever way it faces
-                    if (seen == null) seen = StartOfRound.Instance.allPlayerScripts.FirstOrDefault(p => PlayerIsTargetable(p) && Vector3.Distance(p.transform.position, transform.position) < Sense);
-                    if (seen != null) Begin(seen);
-                    else if (spec == null || !spec.Prey) Prey.Steer(this, sight);   // nobody in sight: goes for prey it can see
-                    break;
-                }
                 case Chase:
-                {
-                    if (targetPlayer == null || !PlayerIsTargetable(targetPlayer)) { Lose(); break; }
-                    bool sees = CheckLineOfSightForPosition(targetPlayer.gameplayCamera.transform.position, 120f, (int)sight + 10, 2f);
-                    if (sees) lostSince = Time.time;
-                    else if (Time.time - lostSince > (spec?.LoseSightAfter ?? 6f)) { Lose(); break; }
-                    SetDestinationToPosition(targetPlayer.transform.position, checkForPath: false);
-                    movingTowardsTargetPlayer = true;
-                    break;
-                }
+                    {
+                        if (targetPlayer == null || !PlayerIsTargetable(targetPlayer)) { Lose(); break; }
+                        bool sees = CheckLineOfSightForPosition(targetPlayer.gameplayCamera.transform.position, 120f, (int)sight + 10, 2f);
+                        if (sees) lostSince = Time.time;
+                        else if (Time.time - lostSince > (spec?.LoseSightAfter ?? 6f)) { Lose(); break; }
+                        SetDestinationToPosition(targetPlayer.transform.position, checkForPath: false);
+                        movingTowardsTargetPlayer = true;
+                        break;
+                    }
                 case Flee:
-                {
-                    if (Time.time > fleeUntil) { SwitchToBehaviourState(Roam); StartSearch(transform.position); break; }
-                    if (fleeTo == null) fleeTo = FleeNode(targetPlayer != null ? targetPlayer.transform.position : transform.position - transform.forward);
-                    if (fleeTo != null) SetDestinationToPosition(fleeTo.position);
-                    break;
-                }
+                    {
+                        if (Time.time > fleeUntil) { SwitchToBehaviourState(Roam); StartSearch(transform.position); break; }
+                        if (fleeTo == null) fleeTo = FleeNode(targetPlayer != null ? targetPlayer.transform.position : transform.position - transform.forward);
+                        if (fleeTo != null) SetDestinationToPosition(fleeTo.position);
+                        break;
+                    }
             }
             try { Mechanic?.OnOwnerInterval(); } catch (Exception x) { Plugin.Log.LogWarning($"{Type?.Name}'s mechanic: {x.Message}"); }
         }
@@ -272,6 +277,7 @@ namespace MonsterFramework
             if (Type?.Spec.Behaviour == HuntStyle.Skittish) { fleeUntil = Time.time + 4f; fleeTo = null; movingTowardsTargetPlayer = false; if (playerWhoHit != null) targetPlayer = playerWhoHit; SwitchToBehaviourState(Flee); }
         }
 
+        /// <summary>The game's death call (every computer): the model's death, the death sound and the mechanic's OnDeath.</summary>
         public override void KillEnemy(bool destroy = false)
         {
             base.KillEnemy(destroy);
@@ -304,6 +310,7 @@ namespace MonsterFramework
             try { Mechanic?.OnExplosion(distance); } catch (Exception x) { Plugin.Log.LogWarning($"{Type?.Name}'s mechanic: {x.Message}"); }
         }
 
+        /// <summary>Unity's OnDestroy: it leaves the list of prey.</summary>
         public override void OnDestroy()
         {
             Prey.Remove(this);
@@ -389,7 +396,7 @@ namespace MonsterFramework
             float vol = Type.SoundVolume?.Value ?? 1f;
             if (vol <= 0f) return;
             src.PlayOneShot(c, vol);
-            try { WalkieTalkie.TransmitOneShotAudio(src, c, vol); } catch { }
+            try { WalkieTalkie.TransmitOneShotAudio(src, c, vol); } catch { }   // the sound itself has played; only its echo over walkie-talkies is lost
             if (Type.Spec.SoundsAttractMonsters && RoundManager.Instance != null)
                 RoundManager.Instance.PlayAudibleNoise(transform.position, Type.Spec.SoundRange * 0.6f, 0.6f, 0, false, 0);
         }

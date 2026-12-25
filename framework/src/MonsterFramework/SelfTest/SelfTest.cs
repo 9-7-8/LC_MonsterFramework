@@ -30,14 +30,27 @@ namespace MonsterFramework
             if (!Has("--mf-test")) return;
             Hunter = Api.Register(Plugin.Instance, new MonsterSpec
             {
-                Name = "Test Stalker", Model = StandIn(new Color(0.55f, 0.1f, 0.1f)), Health = 4, Damage = 25, Spawns = "",
-                Behaviour = HuntStyle.Hunter, Mechanic = typeof(TestMechanic), PowerLevel = 2f, DeathLine = "Was caught by the test stalker.",
+                Name = "Test Stalker",
+                Model = StandIn(new Color(0.55f, 0.1f, 0.1f)),
+                Health = 4,
+                Damage = 25,
+                Spawns = "",
+                Behaviour = HuntStyle.Hunter,
+                Mechanic = typeof(TestMechanic),
+                PowerLevel = 2f,
+                DeathLine = "Was caught by the test stalker.",
                 Description = "A test monster.",
             });
             Skittish = Api.Register(Plugin.Instance, new MonsterSpec
             {
-                Name = "Test Skulker", Model = StandIn(new Color(0.15f, 0.35f, 0.15f)), ModelScale = 0.7f, Health = 3, Damage = 10, Spawns = "",
-                Behaviour = HuntStyle.Skittish, DropTier = 3,
+                Name = "Test Skulker",
+                Model = StandIn(new Color(0.15f, 0.35f, 0.15f)),
+                ModelScale = 0.7f,
+                Health = 3,
+                Damage = 10,
+                Spawns = "",
+                Behaviour = HuntStyle.Skittish,
+                DropTier = 3,
             });
             Api.MonsterSpawned += m => spawned++;
             Api.MonsterHurt += (m, d, by) => hurt++;
@@ -356,7 +369,7 @@ namespace MonsterFramework
                 Check(!float.IsNaN(big) && big >= 0.3f && big <= 8f && b.size.y >= 0.1f, $"{t.Name}: its drawn mesh is a solid, sensible size", $"baked vertices span {b.size}");
                 var off = b.center - x.transform.position; float side = new Vector2(off.x, off.z).magnitude, bottom = b.min.y - x.transform.position.y;
                 // a flier pitches (up to 60 degrees) and banks (up to 35) about its spot, which is the bottom of its model at rest:
-                // its ends can then hang half its length times sin 60 below the spot and its side swing out (0.1.21: the Goss Eel,
+                // its ends can then hang half its length times sin 60 below the spot and its side swing out (the Goss Eel,
                 // about 6 m long, 2.08 m below). A walker keeps the old limits
                 bool flies = t.Spec.Flies;
                 float len = Mathf.Max(t.Size.x, t.Size.z), tilt = flies ? 0.5f * len * 0.87f : 0f, sway = flies ? 0.5f * Mathf.Max(len, t.Size.y) * 0.58f : 0f;
@@ -774,7 +787,7 @@ namespace MonsterFramework
                 // the shape is measured here, at the end of the frame, in the pose the frame was drawn in: Motion poses the
                 // model in LateUpdate, after this coroutine runs, and a stunned monster shivers (a few degrees, new every frame),
                 // so a shape taken before the frame was a frame stale. Next to nothing for a compact walker; for a long, thin
-                // flier the ends moved about its own thickness (0.1.21: the Goss Eel at 29% of its outline, a WARN).
+                // flier the ends moved about its own thickness (the Goss Eel at 29% of its outline, a WARN).
                 const int GW = 64, GH = 36;
                 var cells = new bool[GW * GH];
                 var pts = new List<Vector3>(); var tv = new List<Vector3>(); var tris = new List<int>();
@@ -796,7 +809,7 @@ namespace MonsterFramework
                     if (vp.z <= 0f || vp.x < 0f || vp.x >= 1f || vp.y < 0f || vp.y >= 1f) continue;
                     cells[(int)(vp.y * GH) * GW + (int)(vp.x * GW)] = true;
                 }
-                // and exactly: its triangles projected (0.1.22). A coarse cell is about 30 pixels across, so a body thinner
+                // and exactly: its triangles projected. A coarse cell is about 30 pixels across, so a body thinner
                 // than a few cells, or lying across them, half-fills each one it touches: a long, thin, curved serpent can't
                 // reach the outline's 30% even when drawn perfectly, and its box is mostly empty sky.
                 var tvp = new Vector3[tv.Count];
@@ -922,7 +935,7 @@ namespace MonsterFramework
                 Fact($"visual {vis != null}, model {model != null}, motion {mo != null}, animators {anims}, children {(vis != null ? vis.childCount : -1)}");
                 Check(model != null && mo != null, "the model is in it and Motion moves it");
                 Check(anims == 0, "no animator was left on the model");
-                {   // 0.1.19: MonsterSpec.Strike's curve
+                {   // MonsterSpec.Strike's curve
                     var big = new Strike { Seconds = 0.6f, Windup = 0.3f };
                     float peak = 0f; for (float t = 0f; t < 0.6f; t += 0.005f) peak = Mathf.Max(peak, big.At(t));
                     Check(Mathf.Abs(Strike.Default.At(0.1f) - Mathf.Sin(0.25f * Mathf.PI)) < 1e-4f && Strike.Default.At(0.45f) == 0f
@@ -1029,7 +1042,7 @@ namespace MonsterFramework
                 if (!lan)
                     foreach (var t in Api.Monsters.Where(t => t != Hunter && t != Skittish && t.Prefab != null).ToList())
                     {
-                        // a flier that lives outside is tested outside, in the open (0.1.20: the Goss Eel, spawned in a
+                        // a flier that lives outside is tested outside, in the open (the Goss Eel, spawned in a
                         // corridor, put itself on its patrol ring far outside the map on its first move, and its portrait
                         // was of the empty corridor)
                         bool flier = t.Spec.Flies;
@@ -1134,7 +1147,7 @@ namespace MonsterFramework
             {
                 Fact("lan joiner");
                 MonsterAI s = null;
-                for (float end = Time.time + 120f, say = 0f; Time.time < end; )
+                for (float end = Time.time + 120f, say = 0f; Time.time < end;)
                 {
                     var all = Object.FindObjectsOfType<MonsterAI>();
                     s = all.FirstOrDefault(x => x.Type == Skittish && !x.isEnemyDead);

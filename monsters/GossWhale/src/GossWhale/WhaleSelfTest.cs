@@ -155,7 +155,7 @@ namespace GossWhale
                 Check(mech.GrudgePlayerId == (int)Me.playerClientId, "everyone knows who it's angry at", mech.GrudgePlayerId.ToString());
                 dmg = 40;
                 Check(mech.OnHitPlayer(Me, ref dmg) && dmg == 40, "its touch hurts that player (a Thumper's hit)", dmg.ToString());
-                // 4b (0.1.5). a wall 20 m tall right in front of its snout while it chases: it climbs over or goes round it
+                // 4b. a wall 20 m tall right in front of its snout while it chases: it climbs over or goes round it
                 // (a rock it pushed its head into and stayed against for 6+ s, filmed 2026-12-19)
                 {
                     var wfwd = Vector3.ProjectOnPlane(whale.transform.forward, Vector3.up).normalized;

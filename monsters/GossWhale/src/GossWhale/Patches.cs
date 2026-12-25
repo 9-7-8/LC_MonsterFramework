@@ -13,6 +13,7 @@ namespace GossWhale
     ///    With CatchMissiles, a missile that flies into a whale explodes on it, exactly as it would on a wall.</summary>
     internal static class BlastPatch
     {
+        // Landmine.SpawnExplosion is the one place every blast in the game goes through.
         [HarmonyPostfix, HarmonyPatch(typeof(Landmine), nameof(Landmine.SpawnExplosion))]
         static void AfterBlast(Vector3 explosionPosition, float damageRange, int nonLethalDamage)
         {
@@ -23,6 +24,7 @@ namespace GossWhale
 
     internal static class MissilePatch
     {
+        // RadMechMissile.FixedUpdate moves the missile and checks what it hit: right after it, the whale is checked too.
         [HarmonyPostfix, HarmonyPatch(typeof(RadMechMissile), "FixedUpdate")]
         static void AfterMissileMove(RadMechMissile __instance)
         {

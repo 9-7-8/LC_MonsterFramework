@@ -19,6 +19,7 @@ namespace GossWhale
     [BepInDependency(MonsterFramework.Plugin.Guid)]
     public class Plugin : BaseUnityPlugin
     {
+        /// <summary>The plugin's BepInEx id, its display name and its version.</summary>
         public const string Guid = "nine78.gosswhale", Name = "Goss Whale", Version = "0.1.7";
         internal static ManualLogSource Log;
         internal static MonsterType Type;
@@ -39,7 +40,7 @@ namespace GossWhale
             Log = Logger;
             var c = Config;
             // size: her spec, "about half as long as the ship"
-            // 0.1.3, her words 2026-12-18: "the goss whale needs to be WAY bigger, like the size of the ship". A new key, so
+            // her words 2026-12-18: "the goss whale needs to be WAY bigger, like the size of the ship". A new key, so
             // settings files that saved the old LengthVsShip = 0.5 pick up the new default (the old line is left unread)
             LengthVsShip = c.Bind("Size", "ShipLengths", 1f, new ConfigDescription("How long the whale is, in ship lengths (measured in game; 1 = as long as the ship, about 24 m).", new AcceptableValueRange<float>(0.1f, 2f)));
             LengthMetres = c.Bind("Size", "LengthMetres", 0f, new ConfigDescription("Length in metres. 0 = use ShipLengths.", new AcceptableValueRange<float>(0f, 60f)));
@@ -80,7 +81,9 @@ namespace GossWhale
                 Health = 40,                    // "a LOT": 40 shovel hits, or about 7 Old Bird blasts (6 hits each, game code)
                 Damage = 40,                    // her spec: about a Thumper hit; the Thumper does 40 (game code: CrawlerAI)
                 AttackCooldown = 3f,            // her spec "attacks slowly": the Thumper can hit every 0.65 s (game code)
-                Speed = 2f, ChaseSpeed = 3.5f,  // her spec "moves slowly": a walking player (about 4.6) leaves it behind
+                // her spec "moves slowly": a walking player (about 4.6) leaves it behind
+                Speed = 2f,
+                ChaseSpeed = 3.5f,
                 SightRange = 40f,               // only used while angry, to keep track of whoever hurt it
                 LoseSightAfter = GrudgeSeconds.Value,
                 Where = Where.Outside,          // her spec: an outside enemy
@@ -96,7 +99,9 @@ namespace GossWhale
                 Sounds = MonsterSounds.FromBundle(bundle),   // idle_1..N (her two whale songs), notice (her aggro clip)
                 SoundVolume = 1f,
                 SoundRange = 70f,               // a big animal: heard from far off
-                IdleEvery = 15f, IdleEveryMax = 35f,   // a song now and then
+                // a song now and then
+                IdleEvery = 15f,
+                IdleEveryMax = 35f,
                 SoundsAttractMonsters = false,  // her spec: nothing targets it, so its songs don't draw Eyeless dogs
                 Prey = false,
                 Glow = GlowMode.Map,            // Auto turned the skin's glow map off (no game material matches it), so only the organ glowed; Map keeps the markings glowing (tested 2026-12-17)

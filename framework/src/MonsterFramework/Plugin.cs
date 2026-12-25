@@ -1,7 +1,6 @@
 using BepInEx;
 using BepInEx.Logging;
 using HarmonyLib;
-using UnityEngine;
 
 namespace MonsterFramework
 {
@@ -18,6 +17,7 @@ namespace MonsterFramework
     [BepInDependency(Hooks.EcdaGuid, BepInDependency.DependencyFlags.SoftDependency)]
     public class Plugin : BaseUnityPlugin
     {
+        /// <summary>The plugin's BepInEx id, its display name and its version.</summary>
         public const string Guid = "nine78.monsterframework", Name = "Monster Framework", Version = "0.1.23";
         internal const string Description = "A base for monster mods: health, damage, spawns and settings for every monster built on it, with Coroner and Extermination Crew support.";
         internal static ManualLogSource Log;
@@ -46,9 +46,11 @@ namespace MonsterFramework
         [HarmonyPatch]
         static class Patches
         {
+            // StartOfRound.Start runs once the lobby's network is up: the first moment the named messages can be registered.
             [HarmonyPostfix, HarmonyPatch(typeof(StartOfRound), "Start")]
             static void Joined() { Net.Hook(); MonsterType.CheckNames(); }
 
+            // StartOfRound.OnDestroy is the lobby ending: the handlers go, so the next lobby registers its own.
             [HarmonyPostfix, HarmonyPatch(typeof(StartOfRound), "OnDestroy")]
             static void Left() => Net.Unhook();
         }
