@@ -9,7 +9,7 @@ set -e
 F="$(cd "$(dirname "$0")/.." && pwd)"
 MODEL="$(cd "$1" && pwd)"; NAME="$2"; OUT="$3"; SIZE="${4:-1024}"
 [ -n "$NAME" ] && [ -n "$OUT" ] || { echo "usage: build_monster.sh <model folder> <bundle name> <output folder> [texture size]"; exit 2; }
-U="$F/../../lethal-company/unity-project"   # next to this repo (F is its framework/ folder)
+U="$F/../../company-rnd/unity-project"   # next to this repo (F is its framework/ folder)
 # Batch-mode Unity gets its licence token only from a running Unity Hub (an MSIX app on the laptop, not in Program Files):
 # without it Unity says "No valid Unity Editor license found". Start the Hub if it isn't running (2026-12-17).
 if ! tasklist //FI "IMAGENAME eq Unity Hub.exe" //NH | grep -qi "unity hub"; then
