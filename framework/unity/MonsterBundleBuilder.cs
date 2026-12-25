@@ -4,6 +4,11 @@
 // else for the monster's own mechanic). Copied into Company R&D's Unity project (Assets/MonsterFramework/Editor) by
 // tools/build_monster.sh, which also copies the monster's model folder to Assets/MonsterFramework/Monster and runs:
 // Unity.exe -batchmode -projectPath <project> -executeMethod MonsterBundleBuilder.Build -quit -logFile <log> -monsterBundle <name>
+//   [-monsterTexture 2048]   (the largest side of any texture; 1024 without it)
+//
+// What is in the bundle, by the name it is loaded with: the prefab ("Monster") and each sound (its file name), as always,
+// and since 0.1.23 every texture ("tex/<its name>"), material ("mat/<its name>") and mesh ("mesh/<its name>"), so the
+// framework or another mod can free one and load it again by name.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -15,7 +20,15 @@ public static class MonsterBundleBuilder
 {
     const string Root = "Assets/MonsterFramework/Monster";
     const string Gen = "Assets/MonsterFramework/Generated";
+    /// <summary>A sound longer than this many seconds stays compressed in memory (decompressed, a stereo minute is 10 MB).</summary>
+    const float LongSound = 2f;
+    static readonly int[] textureSizes = { 256, 512, 1024, 2048, 4096 };
     static readonly List<string> report = new List<string>();
+    /// <summary>The largest side of any texture in the bundle: 1024, or what -monsterTexture says (a 2048 texture takes four
+    /// times the memory, all session).</summary>
+    static int maxTexture = 1024;
+    // what goes into the bundle (asset paths) and the name each is loaded with
+    static readonly List<string> assets = new List<string>(), addresses = new List<string>();
 
     public static void Build()
     {
@@ -33,6 +46,10 @@ public static class MonsterBundleBuilder
     static void BuildInner()
     {
         string bundle = (Arg("-monsterBundle") ?? throw new Exception("no -monsterBundle")).ToLowerInvariant();
+        string size = Arg("-monsterTexture");
+        if (size != null && (!int.TryParse(size, out maxTexture) || !textureSizes.Contains(maxTexture)))
+            throw new Exception("-monsterTexture must be one of " + string.Join(", ", textureSizes) + ", not " + size);
+        report.Add($"textures: at most {maxTexture} px");
         AssetDatabase.Refresh();
         if (Directory.Exists(Gen)) AssetDatabase.DeleteAsset(Gen);
         Directory.CreateDirectory(Gen);
@@ -48,7 +65,7 @@ public static class MonsterBundleBuilder
             var ti = (TextureImporter)AssetImporter.GetAtPath(p);
             ti.textureType = p.ToLowerInvariant().Contains("normal") ? TextureImporterType.NormalMap : TextureImporterType.Default;
             if (IsMetalMap(p)) ti.sRGBTexture = false;   // metal/roughness values are data, not colours
-            ti.maxTextureSize = 2048; ti.SaveAndReimport();
+            ti.maxTextureSize = maxTexture; ti.SaveAndReimport();
         }
 
         var fbx = Directory.GetFiles(Root, "*.fbx", SearchOption.AllDirectories).Select(f => f.Replace('\\', '/')).FirstOrDefault()
@@ -113,27 +130,71 @@ public static class MonsterBundleBuilder
             r.sharedMaterials = mats;
             if (r is SkinnedMeshRenderer sk) sk.updateWhenOffscreen = true;   // the framework moves bones the renderer doesn't know about
         }
+        // each mesh as an asset of its own (a copy of the model file's, so the file itself stays out of the bundle)
+        var meshes = new Dictionary<Mesh, Mesh>();
+        foreach (var sk in inst.GetComponentsInChildren<SkinnedMeshRenderer>(true)) if (sk.sharedMesh != null) sk.sharedMesh = OwnMesh(sk.sharedMesh, meshes);
+        foreach (var mf in inst.GetComponentsInChildren<MeshFilter>(true)) if (mf.sharedMesh != null) mf.sharedMesh = OwnMesh(mf.sharedMesh, meshes);
         inst.name = "Monster";
         PrefabUtility.SaveAsPrefabAsset(inst, $"{Gen}/Monster.prefab");
         UnityEngine.Object.DestroyImmediate(inst);
 
-        var names = new List<string> { $"{Gen}/Monster.prefab" };
+        // the prefab and the sounds keep the names they always had (their paths: Unity also finds them by file name)
+        assets.Clear(); addresses.Clear();
+        Name($"{Gen}/Monster.prefab", $"{Gen}/Monster.prefab");
         foreach (var s in Directory.GetFiles(Root, "*.*", SearchOption.AllDirectories)
                      .Where(f => new[] { ".wav", ".ogg", ".mp3" }.Contains(Path.GetExtension(f).ToLowerInvariant())).Select(f => f.Replace('\\', '/')))
         {
+            var clip = AssetDatabase.LoadAssetAtPath<AudioClip>(s);
+            float seconds = clip != null ? clip.length : 0f;
             var ai = (AudioImporter)AssetImporter.GetAtPath(s);
-            var set = ai.defaultSampleSettings; set.loadType = AudioClipLoadType.DecompressOnLoad; ai.defaultSampleSettings = set; ai.SaveAndReimport();
-            names.Add(s);
-            report.Add("sound: " + Path.GetFileNameWithoutExtension(s));
+            var set = ai.defaultSampleSettings;
+            set.loadType = seconds > LongSound ? AudioClipLoadType.CompressedInMemory : AudioClipLoadType.DecompressOnLoad;
+            ai.defaultSampleSettings = set; ai.SaveAndReimport();
+            Name(s, s);
+            report.Add($"sound: {Path.GetFileNameWithoutExtension(s)} ({seconds:0.0} s, {(seconds > LongSound ? "compressed in memory" : "decompressed on load")})");
+        }
+        foreach (var mesh in meshes.Values) Name(AssetDatabase.GetAssetPath(mesh), "mesh/" + mesh.name);
+        foreach (var hd in made.Values)
+        {
+            Name(AssetDatabase.GetAssetPath(hd), "mat/" + hd.name);
+            foreach (var prop in hd.GetTexturePropertyNames())
+            {
+                var tex = hd.GetTexture(prop);
+                if (tex == null) continue;
+                // a picture inside the model file can't be named without putting the whole file in the bundle
+                if (AssetDatabase.IsMainAsset(tex)) Name(AssetDatabase.GetAssetPath(tex), "tex/" + tex.name);
+                else report.Add($"texture {tex.name} is inside the model file: it gets no name of its own (save it as a picture next to the model)");
+            }
         }
         var outDir = "MonsterBuild";
         if (Directory.Exists(outDir)) Directory.Delete(outDir, true);
         Directory.CreateDirectory(outDir);
-        var build = new[] { new AssetBundleBuild { assetBundleName = bundle, assetNames = names.ToArray() } };
+        var build = new[] { new AssetBundleBuild { assetBundleName = bundle, assetNames = assets.ToArray(), addressableNames = addresses.ToArray() } };
         var manifest = BuildPipeline.BuildAssetBundles(outDir, build, BuildAssetBundleOptions.ChunkBasedCompression, BuildTarget.StandaloneWindows64);
         if (manifest == null) throw new Exception("BuildAssetBundles returned null");
         File.WriteAllLines(Path.Combine(outDir, "build-report.txt"), report);
         Debug.Log("MONSTER BUNDLE OK " + bundle);
+    }
+
+    /// <summary>Puts an asset in the bundle under the name it is loaded with. Names differ in more than upper and lower case:
+    /// a second asset that would take a name already used goes in unnamed (it is still there for whatever uses it).</summary>
+    static void Name(string path, string address)
+    {
+        if (assets.Contains(path)) return;
+        if (addresses.Contains(address, StringComparer.OrdinalIgnoreCase)) { report.Add($"{path} gets no name of its own: {address} is already taken (give one of the two another name)"); return; }
+        assets.Add(path); addresses.Add(address);
+        if (address != path) report.Add($"named {address}");
+    }
+
+    /// <summary>The copy of a mesh that goes into the bundle: the same mesh in every way (still readable, for the
+    /// framework's rig rebuild and Extermination Crew's bodies), saved as an asset of its own.</summary>
+    static Mesh OwnMesh(Mesh mesh, Dictionary<Mesh, Mesh> done)
+    {
+        if (done.TryGetValue(mesh, out var own)) return own;
+        own = UnityEngine.Object.Instantiate(mesh);
+        own.name = mesh.name;
+        AssetDatabase.CreateAsset(own, $"{Gen}/Mesh{done.Count}_{Safe(mesh.name)}.asset");
+        return done[mesh] = own;
     }
 
     // ---------------- glow ----------------
@@ -247,7 +308,7 @@ public static class MonsterBundleBuilder
             if (pick == null) return null;
             map = AssetDatabase.LoadAssetAtPath<Texture2D>(pick); where = "the picture " + Path.GetFileName(pick);
         }
-        var px = Read(map, 2048, out int w, out int h, linear: true);
+        var px = Read(map, maxTexture, out int w, out int h, linear: true);
         if (px == null) return null;
         if (layout == "auto")
         {
@@ -277,7 +338,7 @@ public static class MonsterBundleBuilder
         UnityEngine.Object.DestroyImmediate(t);
         AssetDatabase.ImportAsset(path);
         var ti = (TextureImporter)AssetImporter.GetAtPath(path);
-        ti.sRGBTexture = false; ti.mipmapEnabled = true; ti.maxTextureSize = 2048; ti.SaveAndReimport();
+        ti.sRGBTexture = false; ti.mipmapEnabled = true; ti.maxTextureSize = maxTexture; ti.SaveAndReimport();
         hd.SetTexture("_MaskMap", AssetDatabase.LoadAssetAtPath<Texture2D>(path));
         hd.EnableKeyword("_MASKMAP");
         // with a mask map, HDRP/Lit scales its values by these ranges
@@ -291,7 +352,7 @@ public static class MonsterBundleBuilder
     /// <summary>A glow map made from a texture: its bright, coloured pixels keep their colour, the rest goes black.</summary>
     static Texture2D BrightParts(Texture src, string key, float minV, float minS)
     {
-        var px = Read(src, 2048, out int w, out int h);
+        var px = Read(src, maxTexture, out int w, out int h);
         if (px == null) return null;
         var outPx = new Color[px.Length];
         int lit = 0;
@@ -312,7 +373,7 @@ public static class MonsterBundleBuilder
         UnityEngine.Object.DestroyImmediate(t);
         AssetDatabase.ImportAsset(path);
         var ti = (TextureImporter)AssetImporter.GetAtPath(path);
-        ti.sRGBTexture = true; ti.mipmapEnabled = true; ti.maxTextureSize = 2048; ti.SaveAndReimport();
+        ti.sRGBTexture = true; ti.mipmapEnabled = true; ti.maxTextureSize = maxTexture; ti.SaveAndReimport();
         return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
     }
 

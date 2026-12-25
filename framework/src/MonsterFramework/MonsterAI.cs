@@ -51,6 +51,8 @@ namespace MonsterFramework
             long glowMs = 0, mechanicMs = 0;
             Type = MonsterType.All.FirstOrDefault(t => t.EnemyType == enemyType);
             if (Type != null) enemyHP = Type.Health.Value;
+            // only when a mod has asked for its textures (Api.TexturesOf): any it freed are back before the monster is drawn
+            if (Type != null && Type.AssetsAsked) Type.EnsureLoaded();
             MaxHealth = enemyHP;
             base.Start();
             if (Flies)

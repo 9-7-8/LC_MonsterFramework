@@ -36,6 +36,26 @@ namespace MonsterFramework
         internal string Key;          // normalised name
         internal Transform Visual;    // the model holder inside the prefab
         internal SoundSet Sounds;     // its sounds by event, numbered the same on every computer
+        internal bool KeepLoaded;     // Api.Keep: no mod may free its textures
+        TypeAssets assets;
+
+        /// <summary>Its materials and textures, for the memory part of the API; read from the prefab the first time it's asked
+        /// for. Null for a type that was never built (turned off in the settings).</summary>
+        internal TypeAssets Assets => assets ?? (Prefab != null ? assets = new TypeAssets(this) : null);
+
+        /// <summary>A mod has asked for its materials or textures, so it may have freed some.</summary>
+        internal bool AssetsAsked => assets != null;
+
+        /// <summary>A material stopped using one of its textures for good: no type puts it back.</summary>
+        internal static void Forget(Material mat, int map) { foreach (var t in All) t.assets?.Drop(mat, map); }
+
+        /// <summary>Brings back any of its textures that a mod freed (<see cref="Api.EnsureLoaded"/>); says so in the log.</summary>
+        internal int EnsureLoaded()
+        {
+            int filled = Assets?.Reload() ?? 0;
+            if (filled > 0) Plugin.Log.LogInfo($"{Name}: {filled} texture{(filled == 1 ? "" : "s")} had been freed and {(filled == 1 ? "was" : "were")} loaded again");
+            return filled;
+        }
 
         internal static string Norm(string s) => s == null ? "" : new string(s.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
 
@@ -157,6 +177,7 @@ namespace MonsterFramework
         public void SetModel(GameObject model)
         {
             if (Visual == null || model == null) return;
+            assets = null;   // read again from the new model when next asked for
             for (int i = Visual.childCount - 1; i >= 0; i--) UnityEngine.Object.Destroy(Visual.GetChild(i).gameObject);
             var m = UnityEngine.Object.Instantiate(model, Visual, false);
             m.name = "Model";

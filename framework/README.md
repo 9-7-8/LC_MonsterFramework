@@ -28,7 +28,22 @@ Then add its project to the solution at the repo root (`dotnet sln MonsterMods.s
 
 `tools/build_monster.sh` builds the asset bundle with Unity 2022.3.62f2 (HDRP), making each of the model's materials
 HDRP/Lit with its own textures; `MonsterBundleBuilder.cs` (in `unity/`) is the editor script it runs. The model needs no
-animations, no colliders and no scripts. Glow: a texture named `*glow*`, `*emiss*` or `*emission*` (or the material's own
+animations, no colliders and no scripts.
+
+What the builder does by default (since 0.1.23; see Memory below for why):
+
+| What | Default | To change it |
+|---|---|---|
+| Texture size | at most 1024 px on the longest side; compressed, mipmaps on, not readable | a fourth argument to `build_monster.sh` in the monster's `tools/build.sh`: `256`, `512`, `1024`, `2048` or `4096` (Unity gets it as `-monsterTexture`). 2048 takes four times the memory. |
+| Names in the bundle | the prefab `Monster`, each sound by its file name, each texture `tex/<name>`, each material `mat/<name>` (`mat/Monster_<the model's material name>`), each mesh `mesh/<name>` | a second asset that would take a name already used goes in unnamed; the build report says so |
+| Mesh | a copy of the model file's mesh saved as its own asset, readable (the rig rebuild and Extermination Crew's bodies read it); the model file stays out of the bundle | |
+| Sounds | up to 2 s: Decompress On Load; longer: Compressed In Memory (decoded as it plays) | `LongSound` in the builder |
+| Bundle | LZ4 (chunk-based), so one asset can be read without unpacking the rest | |
+
+`MonsterBuild/build-report.txt` (printed at the end of the build) lists the texture size, every name given, each sound
+with its length and how it is kept, and what each material was made from.
+
+Glow: a texture named `*glow*`, `*emiss*` or `*emission*` (or the material's own
 emissive map) becomes the emissive map; with a `glow.txt` in `model/` (`from=bright`) the builder makes one from the
 texture's bright, coloured parts instead. Metal and smoothness: the material's metallic map or a picture named `*metal*`,
 `*rough*` or `*_orm*` becomes an HDRP mask map (glTF packing by default, grey = metal only; `mask=gltf|unity|grey|off` in
@@ -150,7 +165,36 @@ Hard-depend on `nine78.monsterframework`. Best-effort stability: documented, may
 - Sounds: `PlaySound(enemy, event)`. Prey: `IsPrey(enemy)`. Strikes: `Strike(enemy)` plays its `Strike` for everyone (for a
   mechanic's own attacks; hits on players strike by themselves).
 - Other monsters: `MonstersNear(point, range, filter)`, `KindOf(enemy)`, `IsKind(enemy, kinds)`, `HurtMonster(enemy, amount)`.
+- Memory (0.1.23, see below): `TypeOf(enemyType)`, `MaterialsOf(type)`, `TexturesOf(type)`, `CanFree(type)`,
+  `EnsureLoaded(type)`, `Keep(type)`, `IsKept(type)`.
 - `MonsterAI` (the monster): `Type`, `Mechanic`, `MaxHealth`, `Target`, `SpeedBoost`, `PlaySound(event)`, `SendToAll`, `SendToServer`.
+
+## Memory (0.1.23)
+
+A monster's textures are in memory for the whole session, met or not. The framework doesn't free them itself; it gives a
+mod that does (a lazy-loader) what it needs to do it safely:
+
+| Call | What it answers or does |
+|---|---|
+| `Api.TypeOf(EnemyType)` | The framework's `MonsterType` for a game `EnemyType`, or null. |
+| `Api.MaterialsOf(type)` | The materials the type is drawn with: made by the framework on the game's HDRP/Lit and shared by every monster of the type (and by types made from the same model). |
+| `Api.TexturesOf(type)` | The textures in those materials (`_BaseColorMap`, `_NormalMap`, `_MaskMap`, `_EmissiveColorMap`), as they are now. |
+| `Api.CanFree(type)` | True when the framework can bring every one of them back: each is in the monster's open bundle under `tex/<name>` (a bundle built with 0.1.23 or later) and nobody called `Keep`. False for the released monsters until their bundles are rebuilt. Whether a monster of the type, or its body, is around is for the caller to check. |
+| `Api.EnsureLoaded(type)` | Loads again whatever was freed (`bundle.LoadAsset` by name) and puts the new textures into the materials; returns how many, and writes one log line when it did anything. A texture still in memory comes back as the same object, so calling it when nothing is missing changes nothing. |
+| `Api.Keep(type)`, `Api.IsKept(type)` | Marks a type as never to be freed (`CanFree` answers false). For a monster whose mechanic holds textures of its own. |
+
+How a lazy-loader uses it: in orbit, for each type with `CanFree` and none of its monsters around,
+`Resources.UnloadAsset` on each of `TexturesOf`; before the type can be seen, `EnsureLoaded`. The framework calls
+`EnsureLoaded` itself when one of its monsters spawns (`MonsterAI.Start`), but only for a type some mod has asked about, so
+a pack without such a mod pays nothing. A mod that shows a monster another way (a picture, a plush) calls it first.
+
+How it works (`TypeAssets.cs`): the first time a type is asked about, its prefab's materials and their textures are
+listed, and the loaded bundle that holds all of those textures by name is found (loading a texture that is in memory
+returns the same object, which tells the monster's bundle from another with a like-named texture). Nothing is read at
+start-up. A glow map the glow check turned off is taken off the list, so it isn't put back. The monster's plugin must
+keep its bundle open (the template never unloads it).
+
+Not covered: textures a mechanic holds in its own fields, and the mesh (the rig rebuild makes its own copy at run time).
 
 ## How it works
 
@@ -230,7 +274,8 @@ check). Since 0.1.3: no skinned part strays from the bones it hangs on (size and
 check uses the framework's own turn-around rule (no more than a tenth of the model's length behind the middle); a FACT gives
 how many faces of each part are wound the way their normals point; and the Extermination Crew body copies no switched-off part.
 
-Not yet tested: a two-player game by hand; a model made by someone else; outside and daytime monsters on their own moons
+Not yet tested: 0.1.23's builder changes (no bundle has been rebuilt with them yet) and its memory API (it compiles; freeing
+and bringing back a monster's textures hasn't been run in the game); a two-player game by hand; a model made by someone else; outside and daytime monsters on their own moons
 (outside, Modpack Harmonizer holds monsters a mod brings out before 11:00).
 
 ## License

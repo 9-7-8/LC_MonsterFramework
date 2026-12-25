@@ -290,6 +290,43 @@ namespace MonsterFramework
             monster.HitEnemyOnLocalClient(amount, hitDirection, by, true, -1);
         }
 
+        // ---- memory (0.1.23): for a mod that frees a monster's textures while it isn't around and brings them back ----
+        // Unity's main thread only, like the rest of the API.
+
+        /// <summary>The framework's type for one of the game's EnemyTypes; null if it isn't a framework monster.</summary>
+        public static MonsterType TypeOf(EnemyType enemyType)
+        {
+            if (enemyType != null) foreach (var t in MonsterType.All) if (t.EnemyType == enemyType) return t;
+            return null;
+        }
+
+        /// <summary>The materials a monster type is drawn with. The framework makes them (on the game's own HDRP/Lit) and
+        /// every monster of the type shares them, so a change to one shows on all. Empty for a type turned off in the settings.</summary>
+        public static IReadOnlyList<Material> MaterialsOf(MonsterType type) => type?.Assets != null ? type.Assets.Materials : (IReadOnlyList<Material>)Array.Empty<Material>();
+
+        /// <summary>The textures in those materials, as they are now (a texture brought back by <see cref="EnsureLoaded"/>
+        /// is a new object). Types made from one model share them: free them only while none of those types is around.</summary>
+        public static IReadOnlyList<Texture> TexturesOf(MonsterType type) => type?.Assets != null ? type.Assets.Textures() : (IReadOnlyList<Texture>)Array.Empty<Texture>();
+
+        /// <summary>May a mod free this type's textures (Resources.UnloadAsset on each of <see cref="TexturesOf"/>) while none
+        /// of its monsters, or their bodies, is around? True when the framework can bring every one back: each is in the
+        /// monster's still open asset bundle under its name (bundles built with Monster Framework 0.1.23 or later), and nobody
+        /// called <see cref="Keep"/>. Whether a monster of the type is around now is for the caller to check.</summary>
+        public static bool CanFree(MonsterType type) => type != null && !type.KeepLoaded && type.Assets != null && type.Assets.Reloadable;
+
+        /// <summary>Makes sure a type's textures are in memory before it is seen: any that were freed are loaded again from
+        /// its bundle and put back into its materials. Returns how many were brought back (0 when nothing was missing). The
+        /// framework calls it by itself when one of its monsters spawns; call it before showing the type any other way
+        /// (a picture, a plush, a copy of its model).</summary>
+        public static int EnsureLoaded(MonsterType type) => type != null ? type.EnsureLoaded() : 0;
+
+        /// <summary>Marks a type as never to be freed: <see cref="CanFree"/> answers false from now on. For a monster whose
+        /// mechanic keeps textures of its own, or that can appear with no warning. It doesn't bring back what is freed already.</summary>
+        public static void Keep(MonsterType type) { if (type != null) type.KeepLoaded = true; }
+
+        /// <summary>Was <see cref="Keep"/> called for this type?</summary>
+        public static bool IsKept(MonsterType type) => type != null && type.KeepLoaded;
+
         /// <summary>Health left (hits) and the most it can have.</summary>
         public static int HealthOf(EnemyAI monster) => monster != null ? monster.enemyHP : 0;
         public static int MaxHealthOf(EnemyAI monster) => monster is MonsterAI m ? m.MaxHealth : 0;

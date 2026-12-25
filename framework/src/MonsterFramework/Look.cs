@@ -25,11 +25,20 @@ namespace MonsterFramework
     internal static class Look
     {
         const string GlowKw = "_EMISSIVE_COLOR_MAP";
+        static readonly int glowMap = Shader.PropertyToID("_EmissiveColorMap");
         /// <summary>Keywords that change no texture lookups: a game material that has these as well still proves the glow works.</summary>
         static readonly HashSet<string> harmless = new HashSet<string>
         { "_NORMALMAP_TANGENT_SPACE", "_DISABLE_SSR", "_DISABLE_SSR_TRANSPARENT", "_DISABLE_DECALS", "_ENABLE_FOG_ON_TRANSPARENT" };
         static readonly HashSet<MonsterType> done = new HashSet<MonsterType>();
-        static List<HashSet<string>> gameGlows;
+        /// <summary>One mix of keywords the game's own glowing materials use, and how many of them use it.</summary>
+        sealed class GlowSet
+        {
+            internal HashSet<string> Keywords;
+            internal string Text;
+            internal int Materials;
+        }
+        static List<GlowSet> gameGlows;
+        static int gameGlowMaterials;
 
         internal static IEnumerable<Material> Materials(EnemyAI m) => Materials(m != null ? m.transform : null);
 
@@ -44,15 +53,28 @@ namespace MonsterFramework
                     if (mat != null && seen.Add(mat)) yield return mat;
         }
 
-        /// <summary>The keyword sets of the game's own glowing HDRP/Lit materials (not ours), read once.</summary>
-        static List<HashSet<string>> GameGlows()
+        /// <summary>The keyword mixes of the game's own glowing HDRP/Lit materials (not ours), read once. Each mix is kept
+        /// once, however many materials share it: a big pack has thousands of glowing materials and a handful of mixes.</summary>
+        static List<GlowSet> GameGlows()
         {
             if (gameGlows != null) return gameGlows;
             var ours = new HashSet<Material>(MonsterType.Remade);
-            gameGlows = Resources.FindObjectsOfTypeAll<Material>()
-                .Where(m => m != null && !ours.Contains(m) && m.shader != null && m.shader.name == "HDRP/Lit" && m.IsKeywordEnabled(GlowKw))
-                .Select(m => new HashSet<string>(m.shaderKeywords))
-                .ToList();
+            var sets = new Dictionary<string, GlowSet>();
+            gameGlows = new List<GlowSet>();
+            foreach (var m in Resources.FindObjectsOfTypeAll<Material>())
+            {
+                if (m == null || ours.Contains(m) || m.shader == null || m.shader.name != "HDRP/Lit" || !m.IsKeywordEnabled(GlowKw)) continue;
+                var keywords = m.shaderKeywords;
+                Array.Sort(keywords, StringComparer.Ordinal);
+                string text = string.Join(" ", keywords);
+                if (!sets.TryGetValue(text, out var set))
+                {
+                    sets[text] = set = new GlowSet { Keywords = new HashSet<string>(keywords), Text = text };
+                    gameGlows.Add(set);
+                }
+                set.Materials++;
+                gameGlowMaterials++;
+            }
             return gameGlows;
         }
 
@@ -60,8 +82,9 @@ namespace MonsterFramework
         static HashSet<string> Match(HashSet<string> ours)
         {
             HashSet<string> best = null;
-            foreach (var g in GameGlows())
+            foreach (var set in GameGlows())
             {
+                var g = set.Keywords;
                 if (!ours.IsSubsetOf(g) || !g.All(k => ours.Contains(k) || harmless.Contains(k))) continue;
                 if (best == null || g.Count < best.Count) best = g;
             }
@@ -91,7 +114,7 @@ namespace MonsterFramework
                     HashSet<string> match2 = match == null && ours.Contains("_MASKMAP") ? Match(noMask) : null;
                     if (match != null) { mat.shaderKeywords = match.ToArray(); result = "kept: the game has a glowing material with the same features"; }
                     else if (match2 != null) { mat.shaderKeywords = match2.ToArray(); result = "kept without its metal map: the game draws a glow map only that way"; }
-                    else { TurnOff(mat); result = $"turned off: none of the game's {GameGlows().Count} glowing materials has the same features, so the game may not draw it (set Glow = Map to try anyway)"; }
+                    else { TurnOff(mat); result = $"turned off: none of the game's {gameGlowMaterials} glowing materials has the same features, so the game may not draw it (set Glow = Map to try anyway)"; }
                 }
                 Plugin.Log.LogInfo($"{t.Name}'s glow on {mat.name}: {result}");
             }
@@ -101,7 +124,8 @@ namespace MonsterFramework
         static void TurnOff(Material mat)
         {
             mat.DisableKeyword(GlowKw);
-            mat.SetTexture("_EmissiveColorMap", null);
+            mat.SetTexture(glowMap, null);
+            MonsterType.Forget(mat, glowMap);   // a mod bringing freed textures back (Api.EnsureLoaded) leaves this one out
             mat.SetColor("_EmissiveColor", Color.black);
             // _EmissiveColorLDR stays: it's the glow's colour, which a mod's light can still use
         }
@@ -124,8 +148,8 @@ namespace MonsterFramework
                 foreach (var f in new[] { "_UseEmissiveIntensity", "_EmissiveExposureWeight" })
                     if (mat.HasProperty(f)) sb.Append(", ").Append(f).Append(' ').Append(mat.GetFloat(f).ToString("0.##"));
             }
-            sb.Append(" | the game's glowing HDRP/Lit materials: ").Append(GameGlows().Count);
-            var common = GameGlows().GroupBy(g => string.Join(" ", g.OrderBy(k => k))).OrderByDescending(g => g.Count()).Take(3).Select(g => $"[{g.Key}] ×{g.Count()}");
+            var common = GameGlows().OrderByDescending(g => g.Materials).Take(3).Select(g => $"[{g.Text}] ×{g.Materials}");
+            sb.Append(" | the game's glowing HDRP/Lit materials: ").Append(gameGlowMaterials);
             sb.Append(" (most common: ").Append(string.Join(", ", common)).Append(')');
             return sb.ToString();
         }

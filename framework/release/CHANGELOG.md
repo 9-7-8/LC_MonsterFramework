@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.23
+A memory pass. Nothing changes for a monster until its asset bundle is built again with this version's builder.
+- Building a monster: textures are now at most 1024 px on their longest side (it was 2048; a 2048 texture takes four times
+  the memory, for the whole session). A monster that needs 2048 says so in its build script
+  (`build_monster.sh <model> <name> <output> 2048`). The Goss Eel and the Virox Drone say so, to look as they did.
+- Building a monster: every texture, material and mesh gets a name in the bundle (`tex/<name>`, `mat/<name>`,
+  `mesh/<name>`), so a texture that was freed can be loaded again by name. The prefab `Monster` and the sounds keep their
+  names. To have a name, the mesh is saved as an asset of its own (a copy of the one in the model file, unchanged).
+- Building a monster: a sound longer than 2 seconds stays compressed in memory and is decoded as it plays; shorter ones
+  are decoded when loaded, as before. The build report says which.
+- New in the API, for a mod that frees a monster's textures while it isn't around: `Api.MaterialsOf(type)`,
+  `Api.TexturesOf(type)`, `Api.CanFree(type)`, `Api.EnsureLoaded(type)`, `Api.Keep(type)`, `Api.IsKept(type)` and
+  `Api.TypeOf(enemyType)`. The framework brings freed textures back by itself when one of its monsters spawns. Nothing
+  already in the API changed, and a mod built for 0.1.22 works as it is.
+- The glow check remembers each different mix of features of the game's glowing materials once, not once per material
+  (thousands of small lists in a big pack). What it decides and what it logs are the same.
+
 ## 0.1.22
 - Self-test (Debug builds only): the "graphics card draws it where its drawn mesh is" check now measures the model's shape
   at the end of the frame, in the pose that frame was drawn in. It used to measure it a frame early, and a held monster

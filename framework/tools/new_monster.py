@@ -100,6 +100,7 @@ open(os.path.join(dest, "tools", "build.sh"), "w", encoding="utf-8", newline="\n
 # Builds {a.name}: the asset bundle from model/ (Unity, through Monster Framework's tools/build_monster.sh), then the DLL.
 set -e
 R="$(cd "$(dirname "$0")/.." && pwd)"; cd "$R"
+# textures are at most 1024 px; add 2048 at the end of the next line only if the monster looks worse without
 sh ../../framework/tools/build_monster.sh model {bundle} src/{cls}/Assets
 dotnet build -c Release src/{cls} -v q -nologo
 ls -la src/{cls}/bin/Release/netstandard2.1/{cls}.dll src/{cls}/Assets/{bundle}
